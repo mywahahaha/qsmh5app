@@ -106,6 +106,9 @@
     },
     closeMiniWindow: function (page) {
       return callNativeBridge('closeMiniWindow', { page: page });
+    },
+    closeWelfarepage: function (mode) {
+      return callNativeBridge('closeWelfarepage', { mode: mode });
     }
   };
 }(window));

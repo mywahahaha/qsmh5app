@@ -13,6 +13,7 @@ import WebKit
     private var floatingBall: FloatingBallView?
     private var updatePrompt: UpdatePromptView?
     private var resetLocalState: (() async throws -> Void)?
+    private var lastLayoutMode: ScreenMode?
     init(coordinator: AppCoordinator, orientation: ScreenOrientationController,
          resetLocalState: (() async throws -> Void)? = nil) {
         self.coordinator = coordinator; self.orientation = orientation; self.resetLocalState = resetLocalState
@@ -56,7 +57,15 @@ import WebKit
         updatePrompt?.frame = view.bounds
         for page in pages.values {
             page.view.frame = WebPageLayout.frame(for: page.spec, bounds: view.bounds, safeArea: bounds)
+            page.view.layoutIfNeeded()
         }
+        let size = view.bounds.size
+        guard size.width > 0, size.height > 0, size.width != size.height else { return }
+        let mode: ScreenMode = size.width > size.height ? .horizontal : .vertical
+        if let previous = lastLayoutMode, previous != mode, mode == orientation.currentMode(in: view.window) {
+            for page in pages.values { page.notifyScreenChange(mode) }
+        }
+        lastLayoutMode = mode
     }
     private func apply(_ event: ViewEvent) {
         switch event {
@@ -113,7 +122,9 @@ import WebKit
             if floatingBall?.configuration != presentation.configuration { floatingBall?.destroy(); floatingBall = nil }
             if presentation.state.visible, floatingBall == nil, let config = presentation.configuration {
                 let ball = FloatingBallView(configuration: config)
-                ball.addAction(UIAction { [weak self] _ in self?.coordinator.openWelfareFromFloatingBall() }, for: .touchUpInside)
+                ball.addAction(UIAction { [weak self] _ in
+                    Task { await self?.coordinator.openWelfareFromFloatingBall() }
+                }, for: .touchUpInside)
                 floatingBall = ball; floatingBallLayer.addSubview(ball)
                 ball.layout(in: floatingBallLayer.bounds.size)
             }

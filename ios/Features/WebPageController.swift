@@ -12,6 +12,17 @@ enum BridgeCallbackScript {
     }
 }
 
+enum BridgeNotificationScript {
+    static func make(documentID: String, type: String, data: [String: Any]) -> String? {
+        let notification: [String: Any] = ["type": type, "data": data]
+        guard let encoded = try? JSONSerialization.data(withJSONObject: [documentID, notification]),
+              let json = String(data: encoded, encoding: .utf8) else { return nil }
+        let safe = json.replacingOccurrences(of: "\u{2028}", with: "\\u2028")
+                       .replacingOccurrences(of: "\u{2029}", with: "\\u2029")
+        return "window.__QSMH5APP_NOTIFY__.apply(window, \(safe));"
+    }
+}
+
 private final class WeakMessageHandler: NSObject, WKScriptMessageHandler {
     weak var owner: WebPageController?
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
@@ -40,6 +51,7 @@ private final class WeakMessageHandler: NSObject, WKScriptMessageHandler {
     var onTerminalFailure: (() -> Void)?
     private var revealed = false
     private var awaitingInitialPolicy = false
+    private var pendingScreenMode: ScreenMode?
 
     init(spec: PageSpec, coordinator: AppCoordinator) throws {
         self.spec = spec; self.instance = spec.instance; self.trustedURL = spec.url
@@ -124,7 +136,14 @@ private final class WeakMessageHandler: NSObject, WKScriptMessageHandler {
         failureView?.removeFromSuperview(); failureView = nil; webView.isHidden = false
         webView.isUserInteractionEnabled = true
         UIView.animate(withDuration: 0.2) { self.webView.alpha = 1 }
+        if let mode = pendingScreenMode { pendingScreenMode = nil; notifyScreenChange(mode) }
         onContentReady?(); notifyGameVisible()
+    }
+    func notifyScreenChange(_ mode: ScreenMode) {
+        guard active else { return }
+        guard revealed else { pendingScreenMode = mode; return }
+        guard let script = BridgeNotificationScript.make(documentID: documentID, type: "screenChange", data: ["mode": mode.rawValue]) else { return }
+        webView.evaluateJavaScript(script, completionHandler: nil)
     }
     func invalidate() {
         guard active else { return }
@@ -159,7 +178,9 @@ private final class WeakMessageHandler: NSObject, WKScriptMessageHandler {
             await coordinator.handle(method: method, args: object["args"] ?? NSNull(), context: context) { [weak self] result in
                 guard let self = self, self.active, self.documentID == stamp else { return }
                 guard let script = BridgeCallbackScript.make(documentID: stamp, id: id, result: result) else { return }
-                self.webView.evaluateJavaScript(script, completionHandler: nil)
+                await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                    self.webView.evaluateJavaScript(script) { _, _ in continuation.resume() }
+                }
             }
         }
     }

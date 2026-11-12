@@ -49,7 +49,7 @@ https://box.74meng.com/h5/play?gid=29&sid=1&cid=218&app=1&xid=0
 
 `RuntimeConfiguration` 将读取结果存入 `GameIdentity.packageCode`，`getGameInfo.data.packageCode` 与原生请求 `Packagecode` Header 共用该值；H5 请求通过通用包装读取信息后设置 Header。未分包母包两处均为空。原生接口另附 `Notchscreen` Header：iPhone 当前安全区域显示屏幕开孔时为 `1`，否则为 `0`。JS Bridge 的 `getGameInfo.data.notchScreen` 使用同一判断，返回数字 `1` 或 `0`。H5 可用它选择刘海屏布局；它不替代 H5 自身的安全区域适配。
 
-屏幕方向使用 `horizontal` / `vertical` 两个值。`getGameInfo.data.screenMode`、原生请求和公共 Axios 包装的 `Screenmode` Header 都读取当前界面方向。`changeScreenmode({mode})` 可强制切换横竖屏；目标方向与当前方向相同时直接返回 `data=true`，非法参数返回 `code=1001,msg="参数无效",data=false`。出包器仍按游戏配置决定初始方向，但最终包同时声明横竖屏能力，以便运行中切换。
+屏幕方向使用 `horizontal` / `vertical` 两个值。`getGameInfo.data.screenMode`、原生请求和公共 Axios 包装的 `Screenmode` Header 都读取当前请求方向：初始值由打包配置决定，`changeScreenmode({mode})` 更新此值并切换界面方向；目标方向相同时直接返回 `data=true`，非法参数返回 `code=1001,msg="参数无效",data=false`。出包器按游戏配置决定初始方向，最终包同时声明横竖屏能力。悬浮球或 `openMiniWindow` 打开福利大厅时，如当前为竖屏，先切横屏再展示；横屏时不重复切换。切横屏后 `getGameInfo.data.screenMode` 和 `Screenmode` Header 同步为 `horizontal`。`closePage`、`closeMiniWindow` 只关闭页面，不恢复方向；仅福利大厅调用 `closeWelfarepage({mode})` 时，合法方向值才在关闭后切屏，非法或缺失值只关闭。已有 H5 容器在实际方向变化后按新窗口尺寸重新布局，随后收到 `{type:'screenChange',data:{mode:'horizontal'或'vertical'}}`；新打开的 H5 也按当前尺寸布局，首次方向可通过 `getGameInfo` 读取。H5 接收示例见 [JSBridge 清单第 4 节](../JSBridge方法清单_jsbridge.md)。
 
 ### 原生版本更新
 

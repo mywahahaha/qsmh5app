@@ -45,6 +45,7 @@ struct BridgeContext {
     private let notchScreen: @MainActor () -> Bool
     private let screenModeProvider: @MainActor () -> ScreenMode
     private let changeScreenMode: @MainActor (ScreenMode) -> Void
+    private let waitForScreenMode: @MainActor (ScreenMode) async -> Bool
     var onView: ((ViewEvent) -> Void)?
     var confirmRevocation: (@MainActor () async -> Bool)?
     private(set) var epoch: UInt64 = 0
@@ -63,6 +64,7 @@ struct BridgeContext {
     private var floatingBallController: FloatingBallController?
     private var floatingBallHeartbeat: FloatingBallHeartbeat?
     private var gamePageReady = false
+    private var floatingBallWelfareOpening = false
     private var windowStack: [String] = []
     private var foreground = true
     var floatingBallState: FloatingBallState { floatingBallController?.state ?? .hidden }
@@ -75,6 +77,7 @@ struct BridgeContext {
          notchScreen: @escaping @MainActor () -> Bool = { false },
          screenMode: @escaping @MainActor () -> ScreenMode = { .vertical },
          changeScreenMode: @escaping @MainActor (ScreenMode) -> Void = { _ in },
+         waitForScreenMode: @escaping @MainActor (ScreenMode) async -> Bool = { _ in true },
          initializationPause: @escaping @MainActor (TimeInterval) async throws -> Void = { seconds in
              try await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
          }, clearWebData: @escaping @MainActor () async -> Void = {}) {
@@ -82,6 +85,7 @@ struct BridgeContext {
         self.repository = repository; self.vault = vault; self.gateway = gateway; self.clearWebData = clearWebData
         self.initialGameURL = initialGameURL; self.notchScreen = notchScreen
         self.screenModeProvider = screenMode; self.changeScreenMode = changeScreenMode
+        self.waitForScreenMode = waitForScreenMode
         self.initializationPause = initializationPause
     }
     var headers: [String: String] {
@@ -279,9 +283,27 @@ struct BridgeContext {
         guard context.instance == "web_game", context.epoch == epoch, context.isCurrent(), phase == .game else { return }
         gamePageReady = true; refreshFloatingBall()
     }
-    func openWelfareFromFloatingBall() {
-        guard foreground, floatingBallState.visible else { return }
+    @discardableResult private func openWelfare(requireVisibleBall: Bool = false) async -> Bool {
+        let stamp = epoch
+        if screenMode != .horizontal {
+            let previous = screenMode
+            changeScreenMode(.horizontal)
+            guard await waitForScreenMode(.horizontal) else {
+                if epoch == stamp, screenMode == .horizontal { changeScreenMode(previous) }
+                return false
+            }
+        }
+        guard stamp == epoch, phase == .game, foreground, screenMode == .horizontal,
+              !requireVisibleBall || floatingBallState.visible else { return false }
         show("web_welfare")
+        return true
+    }
+    func openWelfareFromFloatingBall() async {
+        guard phase == .game, foreground, floatingBallState.visible, !floatingBallWelfareOpening,
+              configuration?.pages["web_welfare"] != nil else { return }
+        floatingBallWelfareOpening = true
+        defer { floatingBallWelfareOpening = false }
+        await openWelfare(requireVisibleBall: true)
     }
     private func showLogin() { phase = .login; show("web_login") }
     private func enterGame() {
@@ -332,7 +354,7 @@ struct BridgeContext {
         let object = args as? [String: Any]
         let falseMethods: Set<String> = ["notifyLoginSuccess", "logout", "changeGameUrl", "changeScreenmode", "saveLocalStorage", "revokePrivacyPolicy", "setFloatingBall"]
         func bad() -> BridgeResult { .failure(1001, "参数或当前页面状态无效", data: method == "getLocalStorage" ? "" : (falseMethods.contains(method) ? false : NSNull())) }
-        if method != "saveLocalStorage", method != "changeScreenmode", object == nil { await reply(bad()); return }
+        if method != "saveLocalStorage", method != "changeScreenmode", method != "closeWelfarepage", object == nil { await reply(bad()); return }
         do {
             switch method {
             case "getGameInfo":
@@ -378,7 +400,8 @@ struct BridgeContext {
             case "openMiniWindow":
                 guard phase == .game, let name = object?["page"] as? String,
                       ["web_game", "web_welfare"].contains(name), configuration?.pages[name] != nil else { await reply(bad()); return }
-                show(name); await reply(.ok(true))
+                if name == "web_welfare" { await reply(.ok(await openWelfare())) }
+                else { show(name); await reply(.ok(true)) }
             case "closeMiniWindow", "closePage":
                 let name = method == "closePage" ? context.instance : (object?["page"] as? String ?? "")
                 guard phase == .game, ["web_game", "web_welfare"].contains(name), configuration?.pages[name] != nil else { await reply(bad()); return }
@@ -386,6 +409,15 @@ struct BridgeContext {
                 guard context.epoch == epoch, context.isCurrent() else { return }
                 if name == "web_game" { invalidate(); phase = .closed; removeAllPages(); onView?(.status(.closed)) }
                 else { removePage(name) }
+            case "closeWelfarepage":
+                guard phase == .game, context.instance == "web_welfare", configuration?.pages["web_welfare"] != nil else {
+                    await reply(bad()); return
+                }
+                let mode = (object?["mode"] as? String).flatMap(ScreenMode.init(rawValue:))
+                await reply(.ok(true))
+                guard context.epoch == epoch, context.isCurrent() else { return }
+                removePage("web_welfare")
+                if let mode, screenMode != mode { changeScreenMode(mode) }
             case "changeGameUrl":
                 guard phase == .game, let raw = object?["url"] as? String, let url = URL(string: raw),
                       let game = configuration?.pages["web_game"], policy.allows(url), Origin(url) == Origin(game.url) else {

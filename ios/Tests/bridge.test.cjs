@@ -24,6 +24,25 @@ test('注册屏幕方向切换方法并原样发送参数', () => {
   window.QSMH5APP.changeScreenmode({mode: 'horizontal'}, () => {});
   assert.deepEqual(requests[0], {documentID: 'document-one', id: '1', method: 'changeScreenmode', args: {mode: 'horizontal'}});
 });
+test('关闭大厅接口保留 mode 参数', () => {
+  const {window, requests} = make();
+  window.QSMH5APP.closeWelfarepage({mode: 'vertical'}, () => {});
+  assert.deepEqual(requests[0], {documentID: 'document-one', id: '1', method: 'closeWelfarepage', args: {mode: 'vertical'}});
+});
+test('原生通知按文档和事件名分发，off 后不再接收', () => {
+  const {window} = make(), events = [];
+  function receive(event) { events.push([event.type, event.data.mode]); }
+  window.QSMH5APP.on('screenChange', receive);
+  window.QSMH5APP.on('screenChange', receive);
+  window.__QSMH5APP_NOTIFY__('other-document', {type: 'screenChange', data: {mode: 'vertical'}});
+  window.__QSMH5APP_NOTIFY__('document-one', {type: 'screenChange', data: {mode: 'horizontal'}});
+  window.__QSMH5APP_NOTIFY__('document-one', {type: 'other', data: {mode: 'vertical'}});
+  window.__QSMH5APP_NOTIFY__('document-one', {type: 'screenChange', data: null});
+  assert.deepEqual(events, [['screenChange', 'horizontal']]);
+  window.QSMH5APP.off('screenChange', receive);
+  window.__QSMH5APP_NOTIFY__('document-one', {type: 'screenChange', data: {mode: 'vertical'}});
+  assert.deepEqual(events, [['screenChange', 'horizontal']]);
+});
 test('按文档和 id 路由并发回调且最多一次', () => {
   const {window} = make(), results = [];
   window.QSMH5APP.getGameInfo({}, r => results.push(['one', r.data]));

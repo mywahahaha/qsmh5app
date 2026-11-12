@@ -74,6 +74,21 @@ struct CapturingTransport: HTTPTransport {
         let response = try XCTUnwrap(arguments[2] as? [String: Any])
         XCTAssertEqual((response["data"] as? [String: Any])?["text"] as? String, hostile)
     }
+    func testBridgeNotificationUsesFixedEnvelopeAndEscapesText() throws {
+        let hostile = "\");globalThis.injected=true;//\u{2028}中文\u{2029}"
+        let script = try XCTUnwrap(BridgeNotificationScript.make(documentID: "document", type: "screenChange",
+            data: ["mode": "horizontal", "text": hostile]))
+        let prefix = "window.__QSMH5APP_NOTIFY__.apply(window, "
+        XCTAssertTrue(script.hasPrefix(prefix)); XCTAssertTrue(script.hasSuffix(");"))
+        XCTAssertFalse(script.contains("\u{2028}")); XCTAssertFalse(script.contains("\u{2029}"))
+        let json = String(script.dropFirst(prefix.count).dropLast(2))
+        let arguments = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(json.utf8)) as? [Any])
+        XCTAssertEqual(arguments[0] as? String, "document")
+        let event = try XCTUnwrap(arguments[1] as? [String: Any])
+        XCTAssertEqual(event["type"] as? String, "screenChange")
+        XCTAssertEqual((event["data"] as? [String: Any])?["mode"] as? String, "horizontal")
+        XCTAssertEqual((event["data"] as? [String: Any])?["text"] as? String, hostile)
+    }
     func fixture(privacy: Bool = true, auth: Bool = false) -> Data {
         let pages = Dictionary(uniqueKeysWithValues: ["agreement", "login", "game", "welfare"].map { name in
             (name, ["instance": "web_" + name, "url": "https://fixture.test/" + name, "width": "100%", "height": "100%", "left": "center", "top": "center"] as [String: Any])
@@ -291,7 +306,7 @@ struct CapturingTransport: HTTPTransport {
         let channelIdentity = try RuntimeConfiguration.load(bundle:XCTUnwrap(Bundle(url:app))).identity
         let backend = StubBackend(fixture()), vault = MemoryVault()
         let sut = AppCoordinator(identity: channelIdentity, policy: policy, backend: backend,
-            repository: MemoryRepository(), vault: vault, gateway: UnavailableAuthGateway())
+            repository: MemoryRepository(), vault: vault, gateway: UnavailableAuthGateway(), screenMode: { .horizontal })
         await sut.start()
         XCTAssertEqual(backend.requests.first?["Packagecode"], "1-218")
         let before = await call(sut, "getGameInfo", page: "web_agreement")

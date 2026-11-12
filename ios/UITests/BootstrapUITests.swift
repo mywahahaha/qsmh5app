@@ -104,6 +104,44 @@ import XCTest
         let landscape = NSPredicate { [self] _, _ in app.frame.width > app.frame.height }
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: landscape, object: app)], timeout: 8), .completed)
     }
+    func testWelfareCloseControlsOrientationAndNotifiesOpenGame() {
+        launch("floatball"); agreeAndLogin(); waitForBall(visible: true)
+        let portrait = NSPredicate { [self] _, _ in app.frame.height > app.frame.width }
+        let landscape = NSPredicate { [self] _, _ in app.frame.width > app.frame.height }
+        func assertPageFits(_ instance: String) {
+            let frame = app.webViews[instance].frame
+            XCTAssertEqual(frame.width, app.frame.width, accuracy: 2)
+            XCTAssertEqual(frame.height, app.frame.height, accuracy: 2)
+        }
+        button("切换竖屏").tap()
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: portrait, object: app)], timeout: 8), .completed)
+        XCTAssertTrue(text("方向通知：vertical").waitForExistence(timeout: 5)); assertPageFits("web_game")
+        button("读取屏幕方向").tap()
+        XCTAssertTrue(text("screenMode=vertical").waitForExistence(timeout: 5))
+
+        ball.tap()
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: landscape, object: app)], timeout: 8), .completed)
+        assertPageFits("web_welfare")
+        XCTAssertTrue(button("返回游戏").waitForExistence(timeout: 5))
+        app.webViews["web_welfare"].buttons["读取屏幕方向"].tap()
+        XCTAssertTrue(app.webViews["web_welfare"].staticTexts["screenMode=horizontal"].waitForExistence(timeout: 5))
+        button("返回游戏").tap()
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: landscape, object: app)], timeout: 8), .completed)
+        XCTAssertTrue(text("方向通知：horizontal").waitForExistence(timeout: 5)); assertPageFits("web_game")
+
+        button("切换竖屏").tap()
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: portrait, object: app)], timeout: 8), .completed)
+        ball.tap()
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: landscape, object: app)], timeout: 8), .completed)
+        app.webViews["web_welfare"].buttons["关闭大厅并切竖屏"].tap()
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: portrait, object: app)], timeout: 8), .completed)
+        XCTAssertTrue(text("方向通知：vertical").waitForExistence(timeout: 5)); assertPageFits("web_game")
+        button("打开福利窗口").tap()
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: landscape, object: app)], timeout: 8), .completed)
+        assertPageFits("web_welfare")
+        app.webViews["web_welfare"].buttons["关闭大厅无效方向"].tap()
+        XCTAssertGreaterThan(app.frame.width, app.frame.height)
+    }
     func testLogoutPreservesGenericStorageAndRelaunchUsesSavedToken() {
         launch(); agreeAndLogin()
         button("保存测试数据").tap(); XCTAssertTrue(text("结果：0 true").waitForExistence(timeout: 5))

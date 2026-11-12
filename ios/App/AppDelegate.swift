@@ -48,6 +48,10 @@ import UIKit
                     guard let self else { return }
                     self.orientation.change(to: mode, in: self.window, root: self.root)
                 },
+                waitForScreenMode: { [weak self] mode in
+                    guard let self else { return false }
+                    return await self.orientation.waitForMode(mode, in: self.window)
+                },
                 clearWebData: RootViewController.clearWebData)
             let reset: (() async throws -> Void)? = config.resetLocalState ? {
                 try vault.write(nil); try state.save(StoredState()); await RootViewController.clearWebData()
@@ -100,19 +104,29 @@ import UIKit
         return fallback
     }
     func currentMode(in window: UIWindow?) -> ScreenMode {
-        let detected = Self.mode(interfaceOrientation: window?.windowScene?.interfaceOrientation ?? .unknown,
-                                 bounds: window?.bounds.size ?? .zero, fallback: requestedMode)
-        // 启动和转屏动画期间系统可能短暂报告旧方向；业务状态以已请求且受控制器约束的方向为准。
-        return detected == requestedMode ? detected : requestedMode
+        // 转屏动画期间仍使用已请求的业务方向，供 Bridge 和请求 Header 同步读取。
+        requestedMode
     }
     func change(to mode: ScreenMode, in window: UIWindow?, root: UIViewController?) {
         requestedMode = mode
+        applyOrientation(in: window, root: root)
+    }
+    func waitForMode(_ mode: ScreenMode, in window: UIWindow?) async -> Bool {
+        guard let window else { return false }
+        for _ in 0..<100 {
+            if mode == .horizontal, window.bounds.width > window.bounds.height { return true }
+            if mode == .vertical, window.bounds.height > window.bounds.width { return true }
+            try? await Task.sleep(nanoseconds: 30_000_000)
+        }
+        return false
+    }
+    private func applyOrientation(in window: UIWindow?, root: UIViewController?) {
         if #available(iOS 16.0, *), let windowScene = window?.windowScene {
             root?.setNeedsUpdateOfSupportedInterfaceOrientations()
             let preferences = UIWindowScene.GeometryPreferences.iOS(interfaceOrientations: supportedInterfaceOrientations)
             windowScene.requestGeometryUpdate(preferences) { _ in }
         } else {
-            let target: UIInterfaceOrientation = mode == .horizontal ? .landscapeRight : .portrait
+            let target: UIInterfaceOrientation = requestedMode == .horizontal ? .landscapeRight : .portrait
             UIDevice.current.setValue(target.rawValue, forKey: "orientation")
             UIViewController.attemptRotationToDeviceOrientation()
         }

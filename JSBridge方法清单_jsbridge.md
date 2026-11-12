@@ -3,8 +3,8 @@
 ## 文档信息
 
 - 项目：qishimeng_h5_sdk
-- 文档版本：v0.18
-- 更新日期：2026-11-10
+- 文档版本：v0.19
+- 更新日期：2026-11-12
 - 状态：业务规则已对齐需求文档；Bridge 签名仍需 Android/H5 联调确认
 
 ## 1. 概述与通用约定
@@ -79,6 +79,7 @@ QSMH5APP.getAccountToken({}, function (result) {
 | `closeMiniWindow` | H5 → 原生 | 小窗口 | 关闭指定实例窗口 |
 | `changeGameUrl` | H5 → 原生 | 游戏页面 | 更换 `web_game` 地址并置顶 |
 | `closePage` | H5 → 原生 | 页面 | 关闭当前窗口 |
+| `closeWelfarepage` | H5 → 原生 | 福利大厅 | iOS 专用：关闭当前福利大厅，可按 `mode` 切屏 |
 
 ## 3. 方法详细说明
 
@@ -284,7 +285,7 @@ QSMH5APP.openMiniWindow({ page: "web_welfare" }, function (result) {
 
 #### `closeMiniWindow`
 
-- 说明：关闭指定实例的窗口。
+- 说明：关闭指定实例的窗口；不切换屏幕方向。iOS 关闭福利大厅也不会自动恢复进入前的方向。
 - 参数：
   - `page`：窗口实例名称，必填，例如 `web_welfare`。
 - 返回：`Result`。
@@ -314,13 +315,28 @@ QSMH5APP.changeGameUrl({ url: "https://box.74meng.com/h5?gid=266" }, function (r
 
 #### `closePage`
 
-- 说明：关闭当前窗口。
+- 说明：关闭当前窗口；不切换屏幕方向。iOS 关闭福利大厅也不会自动恢复进入前的方向。
 - 参数：无。
 - 返回：`Result`。
 
 ```js
 QSMH5APP.closePage(function (result) {
   // result.code === 0 表示关闭成功
+});
+```
+
+#### `closeWelfarepage`（iOS）
+
+- 说明：仅当前福利大厅 `web_welfare` 可调用。先关闭大厅，再按合法 `mode` 切换应用方向；其他页面调用返回 `1001`。
+- 参数：`mode` 可选，值为 `horizontal` 或 `vertical`。缺失、类型错误或其他值仍正常关闭大厅，不切换方向。
+- 返回：成功关闭为 `{code:0,msg:"ok",data:true}`。目标方向与当前方向相同，不重复转屏。
+- 区别：`closePage` 和 `closeMiniWindow` 只关闭 H5，不处理屏幕旋转。iOS 打开福利大厅时默认切到横屏，并同步更新 `getGameInfo.data.screenMode` 与 `Screenmode` Header；关闭时只有本接口传入合法方向才切屏。Android 当前未实现本接口。
+
+```js
+QSMH5APP.closeWelfarepage({ mode: "vertical" }, function (result) {
+  if (result.code === 0) {
+    // 大厅已关闭；原生随后切换竖屏。
+  }
 });
 ```
 
@@ -429,20 +445,30 @@ document.getElementById("open-game").addEventListener("click", function () {
 - 主动调用：H5 发起，回调只返回一次。
 - 事件监听：H5 注册，原生可多次、异步推送，直到 `off` 取消。
 
-```js
-// 注册
-function onAccountTokenChanged(data) {
-  if (!data.accountToken) {
-    // token 已失效，做登出或跳登录处理
-  }
-}
-QSMH5APP.on("onAccountTokenChanged", onAccountTokenChanged);
+原生通知固定为 `{type:'', data:{}}`。iOS 在屏幕实际完成横竖切换、已打开 H5 的原生容器按新尺寸布局后，向仍打开的 H5 主文档发送 `{type:'screenChange',data:{mode:'horizontal'}}` 或 `vertical`。`on` 的回调收到完整通知对象，同一函数重复注册只保留一次。没有实际方向变化时不发送。新打开的 H5 按当前窗口尺寸布局，可在页面就绪后用 `getGameInfo` 读取初始方向。
 
-// 取消，页面销毁时调用，避免重复回调
-QSMH5APP.off("onAccountTokenChanged", onAccountTokenChanged);
+```js
+function onScreenChange(event) {
+  if (event.type !== 'screenChange') return;
+  var mode = event.data.mode;
+  if (mode !== 'horizontal' && mode !== 'vertical') return;
+  document.body.classList.toggle('is-landscape', mode === 'horizontal');
+  // 按新方向更新画布、弹窗或游戏内容尺寸。
+}
+function bindBridge() {
+  QSMH5APP.on('screenChange', onScreenChange);
+  QSMH5APP.getGameInfo({}, function (result) {
+    if (result.code === 0) onScreenChange({type:'screenChange', data:{mode:result.data.screenMode}});
+  });
+}
+if (window.QSMH5APP) bindBridge();
+else window.addEventListener('QSMH5APPReady', bindBridge, {once:true});
+window.addEventListener('pagehide', function () {
+  if (window.QSMH5APP) QSMH5APP.off('screenChange', onScreenChange);
+});
 ```
 
-适用场景：原生先发生变化、需要反向推给 H5 的情况，例如 token 过期/刷新、页面切后台或前台、窗口被覆盖等。后续可扩展悬浮球状态变化、更新下载进度等。
+预留的 Token、页面生命周期等主动通知尚未实现；Android 当前 `on/off` 仍为空实现，H5 需要按 `getGameInfo` 的返回值完成首次布局。
 
 注意事项：
 - 事件名需在桥接层统一约定并做参数校验。
@@ -450,12 +476,13 @@ QSMH5APP.off("onAccountTokenChanged", onAccountTokenChanged);
 
 ### 4.2 事件清单
 
-当前需求中，原生主动通知 H5 的场景主要通过异步回调完成，暂无强制注册的全局事件。以下为预留事件，待确认后启用：
+当前已实现事件和预留事件如下：
 
 | 事件名 | 触发时机 | 参数 |
 | --- | --- | --- |
-| `onAccountTokenChanged` | accountToken 变化 | `{ accountToken }` |
-| `onPageVisibleChanged` | 页面显隐变化 | `{ visible }` |
+| `screenChange`（iOS 已实现） | 屏幕横竖方向实际变化且原生完成页面布局 | 完整通知 `{type:'screenChange',data:{mode:'horizontal'或'vertical'}}` |
+| `onAccountTokenChanged`（预留） | accountToken 变化 | `{ accountToken }` |
+| `onPageVisibleChanged`（预留） | 页面显隐变化 | `{ visible }` |
 
 ## 5. 返回码定义
 
@@ -486,10 +513,10 @@ QSMH5APP.off("onAccountTokenChanged", onAccountTokenChanged);
 - `getGameInfo.deviceType` 在 iOS 为 `ios`；`packageCode` 从安装包 `.app/packCode/渠道目录名` 读取，未找到时为 `""`；`screenMode` 与原生/H5 请求的 `Screenmode` Header 使用同一当前方向。详见第 8.2 节。隐私同意前设备码和 Token 为空；设备码使用应用内随机安装标识的 MD5 格式，具体后端业务兼容仍需后续设备联调。
 - `agreePrivacyPolicy` / `rejectPrivacyPolicy` 仅当前隐私选择流程的 `web_agreement` 可调用，成功均回 `Result`、`data={}`。iOS 拒绝后显示原生隐私说明和重新选择入口，不调用退出进程。
 - `notifyLoginSuccess` 仅当前登录流程的 `web_login` 可调用；安全持久化成功并送达回调后才切游戏。写入失败返回 `9999`、`data=false`。
-- 已支持 Token/游戏信息、logout、配置内游戏/福利窗口、closePage、changeGameUrl、changeScreenmode 及通用存储。iOS `changeGameUrl` 比 Android 的主机规则更严格：协议、主机、端口都须与游戏可信 origin 相同。
+- 已支持 Token/游戏信息、logout、配置内游戏/福利窗口、closePage、closeWelfarepage、changeGameUrl、changeScreenmode 及通用存储。打开福利大厅前切横屏并同步 `screenMode`/`Screenmode`；普通关闭不恢复方向，`closeWelfarepage` 可指定关闭后的方向。iOS `changeGameUrl` 比 Android 的主机规则更严格：协议、主机、端口都须与游戏可信 origin 相同。
 - `requestPhoneLogin` 在关闭时返回 `3003`；开启但方案/SDK/宿主不可用时返回 `3001` 并保留/恢复 H5。展示成功只回一次 `code=0,data=true`，兑换成功由原生独立处理，不再次回调原请求。
 - 已支持 `setFloatingBall` 的显隐/激活、纵向拖动、点击福利窗口、福利覆盖后恢复，以及心跳 `floating_ball` 同步；心跳运营窗口清单 `popup_pages` 尚未接入。
-- 角色和第三方应用能力尚未完成，返回非零错误，不按成功处理；`on/off` 在两端均为空实现，当前不发送预留事件。
+- 角色和第三方应用能力尚未完成，返回非零错误，不按成功处理；iOS `on/off` 已支持 `screenChange`，其他预留事件尚不发送；Android `on/off` 仍为空实现。
 
 ### revokePrivacyPolicy（iOS）
 
@@ -552,15 +579,16 @@ else window.addEventListener('QSMH5APPReady', initializeH5Bridge, {once: true});
 | `requestPhoneLogin` | 展示成功 `data=true`，关闭返回 `3003` | 相同关键语义；真实 iOS 取号尚待配置和设备联调 | 通用；成功只代表授权页展示，不代表登录完成 |
 | `logout` | `data=true`，保留隐私及通用存储 | 同语义，旧会话失效 | 通用；由原生继续登录流程 |
 | `saveLocalStorage` / `getLocalStorage` | 保存布尔结果、读取字符串 | 同结构；本次对齐 JS 中非字符串/数字值的归一化 | 通用；高精度、极大或极小数值建议先传字符串，避免两端原生数值格式差异 |
-| `openMiniWindow` / `closeMiniWindow` | 按配置操作窗口，成功 `data=true` | 本次对齐成功 `data=true`；只支持游戏阶段的 `web_game` / `web_welfare` | 福利窗口调用通用；不要在 iOS 打开协议/登录窗口 |
-| `closePage` | 关闭当前实例，成功 `data=true` | 本次对齐成功 `data=true`；仅游戏/福利实例，关闭游戏显示原生重新进入入口 | 游戏/福利页调用通用；其他页不要依赖此功能 |
+| `openMiniWindow` / `closeMiniWindow` | 按配置操作窗口，成功 `data=true` | 只支持游戏阶段的 `web_game` / `web_welfare`；打开福利大厅默认切横屏，关闭不旋转 | 福利窗口调用通用；不要在 iOS 打开协议/登录窗口 |
+| `closePage` | 关闭当前实例，成功 `data=true` | 仅游戏/福利实例；关闭福利不旋转，关闭游戏显示原生重新进入入口 | 游戏/福利页调用通用；其他页不要依赖此功能 |
 | `changeGameUrl` | 绝对 HTTP/HTTPS、与游戏配置同主机 | HTTPS 且协议、主机、端口均与配置游戏来源一致 | 使用与配置同 origin 的 HTTPS URL 可共用；成功仅表示接受导航 |
 | `changeScreenmode` | 已实现横竖屏强制切换和幂等成功返回 | 已实现横竖屏强制切换和幂等成功返回 | 参数只接受 `horizontal` / `vertical` |
 | `setFloatingBall` | 已实现，福利置顶临时隐藏 | 已实现，同显隐/激活及恢复规则 | 调用通用；传布尔 `show/active`，缺初始化配置时 `code=0,data=false` |
 | `saveGameRole` / `getGameRole` | 已实现 | 尚未实现，返回非零错误 | 当前按 `deviceType` 隐藏 iOS 相关入口或提供 H5 自身降级 |
 | `isAppInstalled` / `openApp` | 接受安卓包名，受系统可见性限制 | 尚未实现，返回非零错误 | 当前仅 Android 使用；不能把安卓包名直接用于 iOS |
 | `revokePrivacyPolicy` | 当前注入器没有此方法 | 已实现原生确认和清理 | iOS 专属；先判断方法存在再调用 |
-| `on` / `off` | 空实现 | 空实现 | 不依赖 Token/生命周期预留事件；`QSMH5APPReady` 是 window 事件，独立有效 |
+| `closeWelfarepage` | 未实现 | 仅福利大厅关闭；合法 `mode` 才切屏 | 当前仅 iOS 使用；普通关闭不旋转 |
+| `on` / `off` | 空实现 | 支持 `screenChange` | iOS 接收完整通知对象；首次布局用 `getGameInfo`，`QSMH5APPReady` 是独立 window 事件 |
 
 iOS 即使尚未实现某项业务，也可能保留同名函数并回非零 `code`，因此仅用 `typeof QSMH5APP.saveGameRole === 'function'` 不能判断功能已可用。未知/未实现能力的错误码目前两端也不完全相同，统一以非零失败处理；不要将 `data=false` 一概当作业务不存在或应用未安装。
 

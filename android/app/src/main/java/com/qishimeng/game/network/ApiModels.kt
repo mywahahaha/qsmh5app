@@ -13,6 +13,8 @@ data class ApiRequest(
 
 data class ApiResponse(val httpStatus: Int, val body: String)
 
+class ApiHttpException(val httpStatus: Int) : java.io.IOException()
+
 data class JsonApiResult(val code: Int, val msg: String, val data: JsonElement?)
 
 fun interface HttpTransport {

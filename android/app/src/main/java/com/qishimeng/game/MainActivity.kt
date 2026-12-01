@@ -1,6 +1,7 @@
 package com.qishimeng.game
 
 import android.content.Intent
+import android.util.Log
 import android.content.res.Configuration
 import android.net.Uri
 import android.os.Bundle
@@ -27,6 +28,10 @@ import com.qishimeng.game.auth.AccountTokenStore
 import com.qishimeng.game.auth.AliyunAuthAdapter
 import com.qishimeng.game.auth.EncryptedAccountTokenStore
 import com.qishimeng.game.auth.GameInfo
+import com.qishimeng.game.auth.AndroidGameboxTokenSource
+import com.qishimeng.game.auth.GameboxAuthDialog
+import com.qishimeng.game.auth.GameboxLoginService
+import com.qishimeng.game.auth.GameboxLoginSession
 import com.qishimeng.game.auth.OnekeyConfig
 import com.qishimeng.game.auth.OnekeyAuthGateway
 import com.qishimeng.game.auth.OnekeyLoginService
@@ -80,6 +85,9 @@ class MainActivity : AppCompatActivity() {
     private val imageLoader = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "qsm-background-image").apply { isDaemon = true }
     }
+    private val activationExecutor = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "qsm-activation").apply { isDaemon = true }
+    }
     private val mainHandler = Handler(Looper.getMainLooper())
     private val apiClient = ApiClient()
     private val onekeyAuthGateway: OnekeyAuthGateway = AliyunAuthAdapter { this }
@@ -100,6 +108,8 @@ class MainActivity : AppCompatActivity() {
     private var floatingBall: FloatingBallView? = null
     private var gamePageReady = false
     private var loginStarted = false
+    private var gameboxSession: GameboxLoginSession? = null
+    private var gameboxDialog: GameboxAuthDialog? = null
     private var updateChecked = false
     private var updateService: UpdateService? = null
     private var updateInstaller: ApkInstaller? = null
@@ -222,6 +232,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        clearGameboxLogin()
         mainHandler.removeCallbacks(cutoutInsetsFallback)
         pendingHostLayoutListener?.let { host.removeOnLayoutChangeListener(it) }
         pendingHostLayoutListener = null
@@ -237,6 +248,7 @@ class MainActivity : AppCompatActivity() {
         webContainer?.instances()?.forEach { instance -> webContainer?.close(instance.spec.instance) }
         background.shutdownNow()
         imageLoader.shutdownNow()
+        activationExecutor.shutdownNow()
         super.onDestroy()
     }
 
@@ -335,8 +347,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun beginUpdateFlow() {
-        if (updateChecked || isFinishing || isDestroyed) return
+        if (updateChecked || isFinishing || isDestroyed || !privacyStore.isAgreed()) return
         updateChecked = true
+        // 三种隐私同意路径汇合于此；本次启动只上报一次，下次启动重新上报。
+        reportActivation()
         when (val decision = UpdatePolicy.evaluate(initConfig?.updateInfo.orEmpty())) {
             UpdateDecision.Continue -> beginLoginFlow()
             is UpdateDecision.Abort -> {
@@ -374,6 +388,23 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun reportActivation() {
+        // 与启动线程分开，激活接口超时或失败不能阻塞更新和登录。
+        activationExecutor.execute {
+            if (!privacyStore.isAgreed()) return@execute
+            runCatching {
+                val info = gameInfo()
+                if (!privacyStore.isAgreed()) return@execute
+                apiClient.get(ApiClient.ACTIVATE_URL, info, privacyAgreed = true)
+            }.onSuccess { response ->
+                Log.i("QSMActivation", "request_completed:http=${response.httpStatus}")
+            }.onFailure { error ->
+                // 不记录身份 Header、完整响应或可能包含凭证的异常消息。
+                Log.w("QSMActivation", "request_failed:${error.javaClass.simpleName}")
+            }
+        }
+    }
+
     private fun beginLoginFlow() {
         if (loginStarted || isFinishing || isDestroyed) return
         loginStarted = true
@@ -382,12 +413,70 @@ class MainActivity : AppCompatActivity() {
             mainHandler.post {
                 if (isFinishing || isDestroyed) return@post
                 if (outcome is TokenLoginOutcome.Success) {
+                    traceGamebox("skipped_local_token_success")
                     openGamePage()
                 } else {
-                    beginOnekeyOrH5Login()
+                    beginGameboxOrOnekeyLogin()
                 }
             }
         }
+    }
+
+    private fun beginGameboxOrOnekeyLogin() {
+        if (isFinishing || isDestroyed) return
+        if (initConfig?.gamebox == null || !privacyStore.isAgreed()) {
+            traceGamebox(if (initConfig?.gamebox == null) "skipped_config_disabled_or_invalid" else "skipped_privacy_not_agreed")
+            beginOnekeyOrH5Login()
+            return
+        }
+        if (gameboxSession?.isActive == true) return
+        val session = GameboxLoginSession(tokenStore,
+            onLoggedIn = { clearGameboxLogin(); openGamePage() },
+            onFallback = { clearGameboxLogin(); beginOnekeyOrH5Login() }
+        )
+        gameboxSession = session
+        traceGamebox("flow_started:sdk=${Build.VERSION.SDK_INT};target=${applicationInfo.targetSdkVersion}")
+        traceGamebox("direct_read_without_permission_request")
+        verifyGameboxToken(session)
+    }
+
+    private fun verifyGameboxToken(session: GameboxLoginSession) {
+        if (!session.beginVerification()) {
+            traceGamebox("skipped_duplicate_verification")
+            return
+        }
+        val config = initConfig?.gamebox
+        val info = gameInfo()
+        val privacyAgreed = privacyStore.isAgreed()
+        background.execute {
+            val authorization = GameboxLoginService(apiClient, AndroidGameboxTokenSource(this, ::traceGamebox), ::traceGamebox)
+                .prepare(config, info, privacyAgreed)
+            mainHandler.post {
+                if (isFinishing || isDestroyed || gameboxSession !== session || !session.isActive) return@post
+                if (authorization == null || !privacyStore.isAgreed()) {
+                    session.fallback()
+                    return@post
+                }
+                session.offer(authorization)
+                runCatching {
+                    GameboxAuthDialog(this, authorization,
+                        onConfirm = { if (privacyStore.isAgreed()) session.confirm() else session.fallback() },
+                        onFallback = session::fallback
+                    ).also { gameboxDialog = it; it.show(); traceGamebox("authorization_shown") }
+                }.onFailure { traceGamebox("dialog_show_failed:${it.javaClass.simpleName}"); session.fallback() }
+            }
+        }
+    }
+
+    private fun clearGameboxLogin() {
+        gameboxSession?.close()
+        gameboxSession = null
+        gameboxDialog?.dismiss()
+        gameboxDialog = null
+    }
+
+    private fun traceGamebox(stage: String) {
+        Log.i("QSMGamebox", stage)
     }
 
     private fun beginOnekeyOrH5Login() {
@@ -601,6 +690,7 @@ class MainActivity : AppCompatActivity() {
             },
             onLogout = {
                 mainHandler.post {
+                    clearGameboxLogin()
                     stopPopupHeartbeat()
                     floatingBallController?.resetSession()
                     webContainer?.instances()?.forEach { webContainer?.close(it.spec.instance) }

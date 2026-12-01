@@ -5,6 +5,27 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class InitConfigParserTest {
+    @Test fun parsesGameboxAndDisablesOnlyGameboxWhenItsConfigurationIsInvalid() {
+        val valid = """{"api":"https://example.com/verify","android":{"open":1,"app":["first","second"]}}"""
+        val parsed = InitConfigParser.parse("""{"code":0,"data":{"gamebox":$valid}}""") as ParseResult.Success
+        assertEquals(GameboxConfig("https://example.com/verify", listOf("first", "second")), parsed.value.gamebox)
+        for (gamebox in listOf(
+            "null", "true", "[]", "{}",
+            valid.replace("\"open\":1", "\"open\":0"),
+            valid.replace("\"open\":1", "\"open\":1.1"),
+            valid.replace("[\"first\",\"second\"]", "[]"),
+            valid.replace("[\"first\",\"second\"]", "[123]"),
+            valid.replace("first", "../secret"),
+            valid.replace("https://example.com/verify", "javascript:alert(1)")
+        )) {
+            val result = InitConfigParser.parse("""{"code":0,"data":{"gamebox":$gamebox,"aliyunOnekeyConfig":{"open":1}}}""")
+            assertTrue(gamebox, result is ParseResult.Success)
+            val config = (result as ParseResult.Success).value
+            assertEquals(null, config.gamebox)
+            assertTrue(config.aliyunOnekeyOpen)
+        }
+    }
+
     @Test
     fun preservesFloatingBallFractionalVerticalOffsets() {
         val top = (parseFloatingBall("\"top\":0.2") as ParseResult.Success).value.floatingBall!!

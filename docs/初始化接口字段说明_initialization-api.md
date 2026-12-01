@@ -1,6 +1,6 @@
 # 初始化接口字段说明
 
-更新日期：2026-11-19。本文说明初始化接口的已确认字段，业务流程以 [安卓 H5 游戏包开发需求文档](../安卓H5游戏包开发需求文档_requirements.md) 为准。此前版本用户已确认完成 Android 真机测试，具体进度与历史验证记录见[安卓工程构建与联调指南](安卓工程构建与联调指南_android-build-and-integration.md)。本次补充 iOS `jumpDomain` 外部浏览器规则；宽高 dp、`top/bottom` 优先级及比例/dp 规则以下文为准。
+更新日期：2026-12-01。本文说明初始化接口的已确认字段，业务流程以 [安卓 H5 游戏包开发需求文档](../安卓H5游戏包开发需求文档_requirements.md) 为准。此前版本用户已确认完成 Android 真机测试，具体进度与历史验证记录见[安卓工程构建与联调指南](安卓工程构建与联调指南_android-build-and-integration.md)。本次补充 Android 游戏盒授权登录及 APP 激活上报；宽高 dp、`top/bottom` 优先级及比例/dp 规则以下文为准。
 
 ## 请求与响应
 
@@ -20,12 +20,60 @@
 | `data.jumpDomain` | string[] | 游戏内跳转到外部浏览器的精确主机白名单；HTTP/HTTPS 均可，忽略主机名大小写和端口，但不自动包含子域；不用于更新地址校验或 Bridge 来源校验 |
 | `data.audioControl` | boolean | 可选、仅 iOS `web_game` 使用的第三方 iframe 音频恢复开关。仅 JSON 布尔 `true` 启用；缺失、`false` 或非布尔值均关闭。开启后 WebKit 在该游戏 WebView 的各 frame document start 安装受控脚本，但前后台信号只定向发送给 `#game_if` 及其子 frame；脚本仅恢复本轮运行过的 Web Audio 或播放中的 HTML 媒体，不传递账号、Token、Bridge 或屏幕方向数据。Android 当前忽略该字段 |
 | `data.aliyunOnekeyConfig` | object | 阿里云一键登录配置，`open=1` 开启；完整子字段、默认值、样式与 iOS 参考见[一键登录独立需求](阿里云一键登录独立需求_aliyun-onekey-login.md) |
+| `data.gamebox` | object | Android 游戏盒授权登录可选配置；本地 Token 未登录成功时、阿里云之前执行，所有异常仅跳过此分支，详见下节 |
 | `data.popupInterval` | object | 运营心跳地址 `url` 及秒数间隔 `interval` |
 | `data.floatball` | object | 悬浮球初始显隐、图片、尺寸与位置，Android 规则及 iOS 适配详见下节 |
 | `data.privacyAuto` | boolean | 尚未同意隐私时是否先显示协议页面；`false` 跳过并本地标记已同意 |
 | `data.h5Pages` | object | 页面配置，以 `agreement/login/welfare/game` 映射页面实例及布局 |
 
-### `jumpDomain` 外部浏览器规则
+## Android APP 激活上报
+
+- 固定接口：`GET https://box.74meng.com/h5_app/activate`。不附加查询参数、不发送请求体。
+- 使用与初始化相同的八项常规 Header：`Gameid`、`Devicecode`、`Packagecode`、`Devicetype`、`Accountoken`、`Gameversion`、`Notchscreen`、`Screenmode`。同意隐私后取得设备码，账号 Token 按请求时的本地状态读取，无值仍传空字符串。
+- 每次启动在初始化成功、隐私流程完成后发起一次：首次点击同意、`privacyAuto=false` 自动同意、此前已同意（包括自动同意）均覆盖。拒绝或尚未同意时不发送；同次启动重复同意回调不重复发送，也不持久化“已激活”标记来跳过后续启动。去重范围为当前 Activity 的启动流程；系统重建 Activity 并重新初始化时，也会重新经过此节点上报，恢复同一 Activity 不重报。
+- 使用独立后台线程，与更新/登录并行；超时、HTTP 错误及响应内容异常均不阻断启动，不在本次启动自动重试。当前响应无需提供 JSON 字段，HTTP 2xx 表示请求完成，不据此宣称业务激活成功。
+- 底层 GET 传输支持 HTTP 和 HTTPS；本接口默认使用上述 HTTPS 地址，不自动降级 HTTP，也不新增初始化配置字段。GET 不自动跟随重定向，30x 按 HTTP 错误处理，避免额外发送请求或转发身份 Header。
+
+## Android 游戏盒授权登录 `data.gamebox`
+
+```json
+{
+  "api": "https://example.com/verify-gamebox-token",
+  "android": {
+    "open": 1,
+    "app": ["7b932b7ac5d00b440387f88d6d54164c", "ba03aa6c03dcda30c9667718ce458094"]
+  }
+}
+```
+
+顺序：隐私流程 → 本地 Token 登录 → 游戏盒授权 → 阿里云一键登录 → H5。`android.open` 仅数值 `1` 开启，`app` 为非空文件名主体数组；不接受路径分隔符、空名称或目录跳转。`api` 为 HTTP/HTTPS 地址。配置缺失或畸形仅关闭该分支，不影响初始化及其他登录方式。
+
+在 `Alarms/qsm/` 查找 `<app>.mp3`，兼容示例的 `Allarms/qsm/` 拼写。按数组顺序、同一名称先标准目录再兼容目录查找；命中第一个文件后停止。文件按 UTF-8 Token 文本读取，移除 BOM 和首尾空白；空内容、无效编码、控制字符或超过 16 KiB 都回退，不继续其他账号。不会解码或播放音频。
+
+仅在配置有效且隐私已同意、本地登录未成功时直接尝试读取；按用户最新要求，不检查或主动申请媒体/存储权限，不弹出系统“允许访问设备/媒体”窗口。目录缺失、无文件、系统拒绝访问或内容不可用均继续后续登录。清单保留已有媒体/存储权限声明，以复用用户此前已授予的权限，不会主动请求新的授权。Android 10+ 优先查询 MediaStore，兼容系统允许的直接读取；**直接试读不代表已获得系统权限，文本文件改名为 `.mp3` 也不保证可跨应用读取**。SDK 不申请全文件管理权限。
+
+验证接口使用 JSON POST `{"token":"文件内容"}`，附原生标准 Header。仅 HTTP 2xx、明确存在数值 `code=0` 且以下 `data` 字段有效时显示原生“快速登录”弹窗：
+
+| `data` 字段 | 规则 |
+| --- | --- |
+| `width`、`height` | 必填正数 dp 或正百分比字符串（不超过 `100%`）；示例 `"40%"` / `"75%"`；相对当前完整窗口计算，过大限制在窗口内，底部按钮固定，正文放不下时可滚动 |
+| `app_icon`、`game_icon` | 必填 HTTP/HTTPS 图片地址；下载失败使用占位图 |
+| `app_name`、`username` | 必填非空字符串；显示来源产品和账号 |
+| `mobile` | 可选；仅非空文本在账号后显示 ` (手机号)`。缺失、`null`、空字符串、空白或非文本值均按无手机号处理，不显示括号、不阻断授权 |
+| `cancelLoginText`、`confirmLoginText` | 必填非空按钮文字 |
+| `token` | 必填非空业务 Token；只有用户确认后才写入本地加密账号存储 |
+
+弹窗整体宽高遵循验证接口返回的 `data.width` / `data.height`。底部两个按钮固定在面板最下方，保留现有内间距、高 30dp、文字 14sp。扣除标题栏、两段说明文字、按钮和既有间距后，中间应用图标及账号区域占满剩余高度，图标行与账号作为整体垂直居中；高度不足时两个图标及箭头等比缩小，窗口变大后恢复原尺寸上限。若文字本身已超出可用空间，仅按钮上方正文滚动，标题栏及按钮仍固定。
+
+配置尺寸若连标题栏、底部按钮和一行文字视口都无法容纳，或两个按钮无法各保留与按钮高度相同的 30dp 宽点击区域，则不展示被裁切的弹窗，直接继续后续登录，不自动授权。
+
+验证成功仅暂存内存 `data`，不直接登录。点击确认后保存的是响应 `data.token`，然后进入现有游戏页与悬浮球流程；取消、关闭、系统返回均不保存且继续阿里云/H5。接口业务失败、格式错误、网络异常、弹窗展示失败、保存失败均回退；Activity 销毁或退出登录使旧授权会话失效。退出登录仍沿用现有阿里云/H5 入口，不重复自动展示同一游戏盒账号。
+
+该功能仅实现 Android；真实跨应用读取、生产验证接口和截图视觉效果需在装有另一个产品的安卓设备联合验收。
+
+2026-11-25 真机响应核对：来源产品图标字段确定为 `app_icon`，客户端仅读取该字段；手机号按上表可选规则处理。验证成功后才能显示弹窗，源码更新需重新构建母包及渠道包。排障日志标签为 `QSMGamebox`，只记录权限、文件可见性、读取及请求/弹窗阶段，不记录 Token、完整响应或异常消息。
+
+## `jumpDomain` 外部浏览器规则
 
 - 普通主页面跳转与 `target=_blank` / `window.open` 新窗口统一按目标 URL 的主机复验；`window.open()` 先创建空窗口再赋 URL 时使用无 Bridge 的临时 WebView 捕获目标，并在 5 秒内完成复验和销毁。命中白名单后交给系统默认浏览器，不在带 Bridge 权限的游戏 WebView 内加载。白名单同域链接也外开，当前文档的 GET reload 仍留在原 WebView。
 - iOS 通过系统公开的 URL 打开接口启动默认浏览器，不修改游戏的 `requestedMode`、`Screenmode` 或 `getGameInfo.screenMode`。游戏进入后台时保留原布局，返回前台后仍使用离开前的横竖屏模式。

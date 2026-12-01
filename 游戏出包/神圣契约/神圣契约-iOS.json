@@ -1,0 +1,21 @@
+{
+  "build" : "1",
+  "bundle_id" : "com.un74meng.qqfs111",
+  "channel_code" : "",
+  "convert_icon" : true,
+  "display_name" : "神圣契约",
+  "game_id" : 111,
+  "game_url" : "",
+  "icon_path" : "\/Volumes\/SSD\/work\/company\/guangzhou\/qishimeng_h5app\/游戏出包\/神圣契约\/icon.png",
+  "orientation" : "landscape",
+  "packager" : {
+    "identity" : "",
+    "output" : "\/Volumes\/SSD\/work\/company\/guangzhou\/qishimeng_h5app\/游戏出包\/神圣契约",
+    "p12" : "\/Volumes\/SSD\/work\/company\/guangzhou\/qishimeng_h5app\/游戏出包\/iOS\/证书\/证书.p12",
+    "profile" : "\/Volumes\/SSD\/work\/company\/guangzhou\/qishimeng_h5app\/游戏出包\/iOS\/证书\/h5App.mobileprovision",
+    "python" : "\/usr\/local\/opt\/python@3.12\/bin\/python3.12",
+    "source" : "\/Volumes\/SSD\/work\/company\/guangzhou\/qishimeng_h5app\/ios"
+  },
+  "splash_dir" : "\/Volumes\/SSD\/work\/company\/guangzhou\/qishimeng_h5app\/游戏出包\/通用闪图\/横版",
+  "version" : "1.0.1"
+}

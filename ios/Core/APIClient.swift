@@ -35,6 +35,7 @@ final class URLSessionTransport: HTTPTransport {
 
 @MainActor protocol Backend {
     func initialize(headers: [String: String]) async throws -> Data
+    func activate(headers: [String: String]) async throws -> Data
     func login(token: String, headers: [String: String]) async throws -> String
     func exchange(credential: String, url: URL, headers: [String: String]) async throws -> String
     func floatingBallHeartbeat(url: URL, headers: [String: String]) async throws -> Data
@@ -64,6 +65,13 @@ final class APIClient: Backend {
     func initialize(headers: [String: String]) async throws -> Data {
         try await post(url: baseURL.appendingPathComponent("h5_app/init"), body: [:], headers: headers)
     }
+    func activate(headers: [String: String]) async throws -> Data {
+        let url = baseURL.appendingPathComponent("h5_app/activate")
+        guard let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" else {
+            throw QSMError.invalid("激活接口必须使用 HTTP 或 HTTPS")
+        }
+        return try await get(url: url, headers: headers)
+    }
     func login(token: String, headers: [String: String]) async throws -> String {
         let data = try await post(url: baseURL.appendingPathComponent("h5_app/login_by_token"), body: [:], headers: headers)
         return try tokenFrom(data)
@@ -73,6 +81,20 @@ final class APIClient: Backend {
     }
     func floatingBallHeartbeat(url: URL, headers: [String: String]) async throws -> Data {
         try await post(url: url, body: [:], headers: headers)
+    }
+    private func get(url: URL, headers: [String: String]) async throws -> Data {
+        guard let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" else {
+            throw QSMError.invalid("接口地址必须使用 HTTP 或 HTTPS")
+        }
+        guard headers.values.allSatisfy({ !$0.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }) }) else {
+            throw QSMError.invalid("请求 Header 包含非法字符")
+        }
+        var request = URLRequest(url: url)
+        request.httpMethod = "GET"
+        for (key, value) in headers { request.setValue(value, forHTTPHeaderField: key) }
+        let (data, status) = try await transport.send(request)
+        guard (200..<300).contains(status) else { throw QSMError.invalid("请求失败 HTTP \(status)") }
+        return data
     }
     private func tokenFrom(_ data: Data) throws -> String {
         let root = try JSON.envelope(data)

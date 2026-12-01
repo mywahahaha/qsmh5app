@@ -10,6 +10,10 @@
 - 固定 Header：`Gameid`、`Devicecode`、`Packagecode`、`Devicetype`、`Accountoken`、`Gameversion`、`Notchscreen`、`Screenmode`。`Notchscreen` 为 Android 系统报告有刘海或挖孔时的 `1`，否则为 `0`；游戏 WebView 延伸到缺口区域，H5 可通过 `getGameInfo.data.notchScreen` 取得同一状态自行适配。`Screenmode` 按当前应用方向发送，横屏为 `horizontal`、竖屏为 `vertical`，与 `getGameInfo.data.screenMode` 一致。其他 Header 无值时仍发送空字符串；未同意隐私协议前 `Devicecode`、`Accountoken` 为空。
 - `Gameversion` 来自构建时填写的游戏版本，渠道分包只写入 `Packagecode`，不会更改游戏版本。
 
+### APP 激活上报
+
+用户同意隐私协议后，客户端对当前启动会话上报一次 APP 激活；初始化配置 `privacyAuto=false` 时视为启动后自动同意，也在同一时机上报；本地已保存同意状态的启动，在初始化成功后同样上报一次。请求地址为服务端基地址下的 `/h5_app/activate`，生产地址为 `https://box.74meng.com/h5_app/activate`；HTTP 和 HTTPS 均支持。请求使用 GET，无请求体和查询参数，仅携带本节约定的八项常规 Header。上报失败不阻塞隐私流程、登录或进入游戏；同一启动会话不会因登录、页面重建或重复回调再次上报。
+
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
 | `code` | number | `0` 成功；非 `0` 停止启动 |

@@ -25,12 +25,15 @@ import XCTest
 @MainActor final class StubBackend: Backend {
     var response: Data
     var requests: [[String: String]] = []
+    var activationRequests: [[String: String]] = []
     var initializeHandler: (() async throws -> Data)?
+    var activationHandler: (() async throws -> Data)?
     var loginHandler: (() async throws -> String)?
     var exchangeHandler: (() async throws -> String)?
     var heartbeatHandler: (() async throws -> Data)?
     init(_ response: Data) { self.response = response }
     func initialize(headers: [String: String]) async throws -> Data { requests.append(headers); return try await initializeHandler?() ?? response }
+    func activate(headers: [String: String]) async throws -> Data { activationRequests.append(headers); return try await activationHandler?() ?? Data("{\"code\":0}".utf8) }
     func login(token: String, headers: [String: String]) async throws -> String {
         requests.append(headers); return try await loginHandler?() ?? "renewed-token"
     }
@@ -302,6 +305,8 @@ struct CapturingTransport: HTTPTransport {
         XCTAssertEqual(sut.stored.deviceCode, "")
         _ = await call(sut, "agreePrivacyPolicy", page: "web_agreement")
         XCTAssertEqual(sut.stored.deviceCode.count, 32)
+        XCTAssertEqual(backend.activationRequests.count, 1)
+        XCTAssertEqual(backend.activationRequests.first?["Devicecode"]?.count, 32)
         _ = await call(sut, "notifyLoginSuccess", ["accountToken": "h5-token"], page: "web_login")
         XCTAssertEqual(vault.token, "h5-token"); XCTAssertEqual(sut.phase, .game)
     }
@@ -595,8 +600,25 @@ struct CapturingTransport: HTTPTransport {
         await sut.reconsiderPrivacy(); XCTAssertEqual(sut.phase, .privacy)
     }
     func testPrivacyAutoFalsePersistsConsentAndInstallID() async {
-        let (sut, repo, _, _) = make(privacy: false); await sut.start()
+        let (sut, repo, _, backend) = make(privacy: false); await sut.start()
         XCTAssertEqual(sut.phase, .login); XCTAssertEqual(repo.state?.consent, .agreed); XCTAssertNotNil(repo.state?.installationID)
+        XCTAssertEqual(backend.activationRequests.count, 1)
+    }
+    func testPreviouslyAgreedConsentReportsActivationOncePerStartup() async {
+        var state = StoredState(); state.consent = .agreed; state.installationID = "existing-installation"
+        let (sut, _, _, backend) = make(state: state)
+        await sut.start()
+        XCTAssertEqual(backend.activationRequests.count, 1)
+        XCTAssertEqual(backend.activationRequests.first?["Devicecode"]?.count, 32)
+        await sut.start()
+        XCTAssertEqual(backend.activationRequests.count, 2)
+    }
+    func testActivationFailureDoesNotBlockStartup() async {
+        let (sut, _, _, backend) = make(privacy: false)
+        backend.activationHandler = { throw QSMError.invalid("激活接口不可用") }
+        await sut.start()
+        XCTAssertEqual(backend.activationRequests.count, 1)
+        XCTAssertEqual(sut.phase, .login)
     }
     func testReinstallMarkerClearsStaleKeychain() async {
         let (sut, _, vault, _) = make(); vault.token = "old-installation-token"
@@ -762,5 +784,26 @@ struct CapturingTransport: HTTPTransport {
         let client = APIClient(baseURL: URL(string: "https://fixture.test")!, policy: policy, transport: transport)
         do { _ = try await client.initialize(headers: identity.headers(consented: false, deviceCode: "hidden", token: "hidden")); XCTFail("HTTP 503 不能成功") }
         catch { XCTAssertTrue(error.localizedDescription.contains("503")) }
+    }
+    func testActivationUsesGETAndAllHeadersForHTTPSAndHTTP() async throws {
+        for scheme in ["https", "http"] {
+            var captured: URLRequest?
+            let transport = CapturingTransport { request in
+                captured = request
+                return (Data("{\"code\":0}".utf8), 200)
+            }
+            let client = APIClient(baseURL: URL(string: "\(scheme)://box.74meng.com")!, policy: policy, transport: transport)
+            let headers = identity.headers(consented: true, deviceCode: "device-code", token: "token")
+            _ = try await client.activate(headers: headers)
+            XCTAssertEqual(captured?.httpMethod, "GET")
+            XCTAssertEqual(captured?.url?.absoluteString, "\(scheme)://box.74meng.com/h5_app/activate")
+            XCTAssertNil(captured?.httpBody)
+            XCTAssertEqual(captured?.value(forHTTPHeaderField: "Gameid"), "29")
+            XCTAssertEqual(captured?.value(forHTTPHeaderField: "Devicetype"), "ios")
+            XCTAssertEqual(captured?.value(forHTTPHeaderField: "Devicecode"), "device-code")
+            XCTAssertEqual(captured?.value(forHTTPHeaderField: "Accountoken"), "token")
+            XCTAssertEqual(captured?.value(forHTTPHeaderField: "Notchscreen"), "0")
+            XCTAssertEqual(captured?.value(forHTTPHeaderField: "Screenmode"), "vertical")
+        }
     }
 }

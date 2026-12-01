@@ -62,6 +62,7 @@ struct BridgeContext {
     private var authTask: Task<Void, Never>?
     private var resumeToLogin = false
     private var updateChecked = false
+    private var activationReported = false
     private var revocationActive = false
     private var loginCommitActive = false
     private var floatingBallController: FloatingBallController?
@@ -126,7 +127,7 @@ struct BridgeContext {
     func start() async {
         guard !revocationActive else { return }
         invalidate(); let stamp = epoch
-        updateChecked = false; onView?(.dismissUpdate)
+        updateChecked = false; activationReported = false; onView?(.dismissUpdate)
         onView?(.initializationPending(true))
         onView?(.background(nil))
         resumeToLogin = false; configuration = nil; token = ""; phase = .initializing
@@ -155,6 +156,7 @@ struct BridgeContext {
                 phase = .privacy; show("web_agreement")
             } else {
                 if stored.consent != .agreed { try agree() }
+                await reportActivationIfNeeded(stamp: stamp)
                 await beginLogin(stamp: stamp)
             }
         } catch {
@@ -192,6 +194,12 @@ struct BridgeContext {
         var state = stored; state.consent = .agreed; state.cleanupPending = false
         if state.installationID == nil { state.installationID = UUID().uuidString }
         try save(state)
+    }
+    private func reportActivationIfNeeded(stamp: UInt64) async {
+        guard !activationReported, epoch == stamp, stored.consent == .agreed, !stored.cleanupPending else { return }
+        activationReported = true
+        do { _ = try await backend.activate(headers: headers) }
+        catch { /* 激活上报失败不阻塞后续登录和游戏启动。 */ }
     }
     func reconsiderPrivacy() async {
         guard !stored.cleanupPending, !revocationActive else { return }
@@ -437,6 +445,7 @@ struct BridgeContext {
                 guard phase == .privacy, context.instance == "web_agreement" else { await reply(bad()); return }
                 try agree(); let stamp = epoch; await reply(.ok())
                 guard epoch == stamp, context.isCurrent() else { return }
+                await reportActivationIfNeeded(stamp: stamp)
                 removePage("web_agreement"); await beginLogin(stamp: stamp, useSavedToken: false)
             case "rejectPrivacyPolicy":
                 guard phase == .privacy, context.instance == "web_agreement" else { await reply(bad()); return }

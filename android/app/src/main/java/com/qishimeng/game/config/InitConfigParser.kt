@@ -63,7 +63,8 @@ object InitConfigParser {
                 aliyunOtherLoginText = ui?.optionalString("other_login_text") ?: "使用其他方式登录",
                 aliyunPrimaryColor = ui?.optionalString("primary_color") ?: "#CC0000",
                 aliyunProtocols = protocols,
-                aliyunTotalTimeoutMillis = aliyunConfig?.optionalInt("launch_total_timeout_ms") ?: 5_000
+                aliyunTotalTimeoutMillis = aliyunConfig?.optionalInt("launch_total_timeout_ms") ?: 5_000,
+                gamebox = GameboxConfig.parse(data.get("gamebox"))
             )
         )
         } catch (exception: Exception) {

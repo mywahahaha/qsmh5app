@@ -42,12 +42,21 @@ class EncryptedStringPreferences(context: Context, name: String, private val key
                 check(preferences.edit().remove("encrypted").commit()) { "加密存储删除失败" }
                 return
             }
-            val encrypted = Cipher.getInstance(TRANSFORMATION).run {
-                init(Cipher.ENCRYPT_MODE, getKey())
-                iv + doFinal(value.toByteArray(Charsets.UTF_8))
-            }
-            preferences.edit().putString("encrypted", Base64.encodeToString(encrypted, Base64.NO_WRAP)).apply()
+            preferences.edit().putString("encrypted", encrypt(value)).apply()
         }
+
+    /** 授权确认需要确认磁盘写入结果；其他已有写入保持原来的异步方式。 */
+    fun save(value: String) {
+        check(preferences.edit().putString("encrypted", encrypt(value)).commit()) { "加密存储保存失败" }
+    }
+
+    private fun encrypt(value: String): String {
+        val encrypted = Cipher.getInstance(TRANSFORMATION).run {
+            init(Cipher.ENCRYPT_MODE, getKey())
+            iv + doFinal(value.toByteArray(Charsets.UTF_8))
+        }
+        return Base64.encodeToString(encrypted, Base64.NO_WRAP)
+    }
 
     private fun getKey(): SecretKey {
         val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }

@@ -3,9 +3,14 @@ package com.qishimeng.game.auth
 import android.app.Activity
 import android.content.pm.ActivityInfo
 import android.graphics.Color
+import android.graphics.Rect
 import android.view.Gravity
+import android.view.TouchDelegate
 import android.view.View
+import android.view.ViewTreeObserver
+import android.widget.CheckBox
 import android.widget.FrameLayout
+import android.widget.TextView
 import com.mobile.auth.gatewayauth.AuthRegisterXmlConfig
 import com.mobile.auth.gatewayauth.AuthUIConfig
 import com.mobile.auth.gatewayauth.PhoneNumberAuthHelper
@@ -15,6 +20,7 @@ import com.qishimeng.game.R
 import com.qishimeng.game.web.FullscreenViewport
 import java.lang.ref.WeakReference
 import kotlin.math.ceil
+import kotlin.math.roundToInt
 
 /** 保留 SDK 的认证与协议控件，仅配置位置、样式和品牌头部。所有 SDK 尺寸参数为 dp。 */
 object OnekeyAuthUi {
@@ -36,15 +42,15 @@ object OnekeyAuthUi {
         val scale = ((height - SDK_BODY_TOP_DP) / 130f).coerceIn(0.4f, 1f)
         val numberY = if (compact) SDK_BODY_TOP_DP else 38 + (contentHeight * 0.08f).toInt()
         val numberSize = if (compact) (20 * scale).toInt().coerceAtLeast(10) else (height * 0.10f).toInt().coerceIn(20, 30)
-        val sloganSize = if (compact) (9 * scale).toInt().coerceAtLeast(7) else 11
-        val switchSize = if (compact) (11 * scale).toInt().coerceAtLeast(7) else 13
-        val privacySize = if (compact) (9 * scale).toInt().coerceAtLeast(6) else 10
+        val sloganSize = 12
+        val switchSize = 14
+        val privacySize = 11
         // SDK TextView 含系统字体上下留白，基线间距不能只按字号计算。
         val sloganY = numberY + ceil(numberSize * 1.4f).toInt() + if (compact) 0 else 4
         val buttonY = if (compact) sloganY + ceil(sloganSize * 1.5f).toInt() + 3
             else maxOf(sloganY + 20, 38 + (contentHeight * 0.39f).toInt())
         val buttonHeight = if (compact) (26 * scale).toInt().coerceAtLeast(16) else (height * 0.13f).toInt().coerceIn(30, 44)
-        val switchY = buttonY + buttonHeight + if (compact) 3 else 12
+        val switchY = buttonY + buttonHeight + if (compact) 8 else 17
 
         val builder = AuthUIConfig.Builder()
             .setDialogWidth(width)
@@ -87,9 +93,9 @@ object OnekeyAuthUi {
             .setCheckboxHidden(false)
             .setCheckedImgPath("onekey_checkbox_checked")
             .setUncheckedImgPath("onekey_checkbox_unchecked")
-            .setCheckBoxWidth(14)
-            .setCheckBoxHeight(14)
-            .setCheckBoxMarginTop(2)
+            .setCheckBoxWidth(18)
+            .setCheckBoxHeight(18)
+            .setCheckBoxMarginTop(0)
             .setAppPrivacyColor(Color.rgb(102, 102, 102), Color.BLUE)
             .setPrivacyTextSizeDp(privacySize)
             .setPrivacyBefore("我已阅读并同意")
@@ -138,7 +144,86 @@ object OnekeyAuthUi {
                     headerView = WeakReference(view)
                     privacyPrompt = null
                     view.findViewById<View>(R.id.onekey_close).setOnClickListener { onClose() }
+                    val observer = view.viewTreeObserver
+                    observer.addOnGlobalLayoutListener(object : ViewTreeObserver.OnGlobalLayoutListener {
+                        override fun onGlobalLayout() {
+                            if (styleSdkControls(view.rootView)) {
+                                view.viewTreeObserver.removeOnGlobalLayoutListener(this)
+                            }
+                        }
+                    })
                 }
             }).build())
+    }
+
+    private fun styleSdkControls(root: View): Boolean {
+        fun sdkId(name: String) = root.resources.getIdentifier(name, "id", root.context.packageName)
+        val switchId = sdkId("authsdk_switch_view")
+        val checkboxId = sdkId("pns_protocol_checkbox")
+        val protocolId = sdkId("pns_protocol_textview")
+        fun descendants(view: View): Sequence<View> = sequence {
+            yield(view)
+            if (view is android.view.ViewGroup) {
+                for (index in 0 until view.childCount) yieldAll(descendants(view.getChildAt(index)))
+            }
+        }
+        val views = descendants(root).toList()
+        val switch = switchId.takeIf { it != 0 }?.let { root.findViewById<View>(it) as? TextView }
+            ?: views.filterIsInstance<TextView>().firstOrNull { it.text?.toString()?.contains("其他方式登录") == true }
+            ?: return false
+        val checkbox = checkboxId.takeIf { it != 0 }?.let { root.findViewById<View>(it) as? CheckBox }
+            ?: views.filterIsInstance<CheckBox>().singleOrNull()
+            ?: return false
+        val protocol = protocolId.takeIf { it != 0 }?.let { root.findViewById<View>(it) as? TextView }
+            ?: views.filterIsInstance<TextView>().firstOrNull { it.text?.toString()?.contains("我已阅读并同意") == true }
+            ?: return false
+        val protocolAncestors = generateSequence(protocol.parent as? View) { it.parent as? View }.toSet()
+        val row = generateSequence(checkbox.parent as? View) { it.parent as? View }
+            .firstOrNull { it in protocolAncestors } as? android.view.ViewGroup ?: return false
+        var checkboxBranch: View = checkbox
+        while (checkboxBranch.parent !== row) checkboxBranch = checkboxBranch.parent as View
+        val density = root.resources.displayMetrics.density
+        fun dp(value: Int) = (value * density + 0.5f).toInt()
+
+        switch.setPadding(switch.paddingLeft, dp(5), switch.paddingRight, dp(5))
+        row.minimumHeight = dp(28)
+
+        fun positionInRow(view: View): Pair<Float, Float> {
+            var current = view
+            var x = 0f
+            var y = 0f
+            while (current !== row) {
+                x += current.left + current.translationX
+                y += current.top + current.translationY
+                current = current.parent as View
+            }
+            return x to y
+        }
+        fun alignProtocol() {
+            if (row.width == 0 || protocol.width == 0) return
+            val checkboxPosition = positionInRow(checkbox)
+            val protocolPosition = positionInRow(protocol)
+            val textLeft = protocolPosition.first + protocol.paddingLeft
+            val requiredPadding = (checkboxPosition.first + dp(28) - textLeft).roundToInt()
+            if (requiredPadding > 0) {
+                protocol.setPadding(protocol.paddingLeft + requiredPadding,
+                    protocol.paddingTop, protocol.paddingRight, protocol.paddingBottom)
+            }
+            val checkboxCenter = checkboxPosition.second + checkbox.height / 2f
+            val textCenter = protocolPosition.second + protocol.height / 2f
+            checkboxBranch.translationY += textCenter - checkboxCenter
+            val updatedPosition = positionInRow(checkbox)
+            val bounds = Rect(
+                (updatedPosition.first - dp(6)).roundToInt(),
+                (updatedPosition.second - dp(6)).roundToInt(),
+                (updatedPosition.first + checkbox.width + dp(6)).roundToInt(),
+                (updatedPosition.second + checkbox.height + dp(6)).roundToInt()
+            )
+            bounds.intersect(0, 0, row.width, row.height)
+            row.touchDelegate = TouchDelegate(bounds, checkbox)
+        }
+        row.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> alignProtocol() }
+        alignProtocol()
+        return true
     }
 }

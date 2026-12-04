@@ -5,6 +5,9 @@ import com.qishimeng.game.privacy.EncryptedStringPreferences
 
 interface AccountTokenStore {
     var token: String?
+
+    /** 确认登录使用此入口；持久化实现须在成功写入后才返回。 */
+    fun saveToken(token: String) { this.token = token }
 }
 
 class EncryptedAccountTokenStore(context: Context) : AccountTokenStore {
@@ -15,4 +18,6 @@ class EncryptedAccountTokenStore(context: Context) : AccountTokenStore {
         set(value) {
             storage.value = value
         }
+
+    override fun saveToken(token: String) = storage.save(token)
 }

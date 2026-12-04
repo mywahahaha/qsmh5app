@@ -20,7 +20,8 @@ data class InitConfig(
     val aliyunOtherLoginText: String = "使用其他方式登录",
     val aliyunPrimaryColor: String = "#CC0000",
     val aliyunProtocols: List<Pair<String, String>> = emptyList(),
-    val aliyunTotalTimeoutMillis: Int = 5_000
+    val aliyunTotalTimeoutMillis: Int = 5_000,
+    val gamebox: GameboxConfig? = null
 )
 
 data class FloatingBallConfig(

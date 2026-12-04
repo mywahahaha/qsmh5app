@@ -202,6 +202,8 @@ Content-Type: application/json; charset=utf-8
 
 ## 二、UI 布局
 
+当前 Android 弹窗的尺寸、定位和界面数值另见[游戏盒授权登录弹窗布局规则](游戏盒授权登录弹窗布局规则_gamebox-authorization-dialog-layout.md)。
+
 ### 2.1 最终布局目标与尺寸来源
 
 1. “其他方式登录”和“授权登录”两个按钮固定在弹窗底部，按钮下边缘距面板底边 12dp，按钮上边缘距浅灰账号区域下边缘 12dp。

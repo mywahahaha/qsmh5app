@@ -458,8 +458,9 @@ class MainActivity : AppCompatActivity() {
                     return@post
                 }
                 session.offer(authorization)
+                val gameboxConfig = config ?: run { session.fallback(); return@post }
                 runCatching {
-                    GameboxAuthDialog(this, authorization,
+                    GameboxAuthDialog(this, gameboxConfig, authorization,
                         onConfirm = { if (privacyStore.isAgreed()) session.confirm() else session.fallback() },
                         onFallback = session::fallback
                     ).also { gameboxDialog = it; it.show(); traceGamebox("authorization_shown") }

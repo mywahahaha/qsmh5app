@@ -10,7 +10,7 @@ import org.junit.Test
 
 class GameboxLoginServiceTest {
     private val info = GameInfo("channel", 92, "1.0.1", "old", "android", "device")
-    private val config = GameboxConfig("https://example.com/verify", listOf("first", "second"))
+    private val config = GameboxConfig("https://example.com/verify", listOf("first", "second"), 80, 60)
 
     @Test fun postsFileTokenAndKeepsReturnedAuthorizationInMemory() {
         var requests = 0
@@ -34,6 +34,17 @@ class GameboxLoginServiceTest {
         assertEquals(1, requests)
     }
 
+    @Test fun verificationResponseDoesNotNeedWindowDimensions() {
+        val response = JsonParser.parseString(validResponse).asJsonObject
+        response.getAsJsonObject("data").remove("width")
+        response.getAsJsonObject("data").remove("height")
+        val service = GameboxLoginService(
+            ApiClient(HttpTransport { ApiResponse(200, response.toString()) }),
+            GameboxTokenSource { "file-token" }
+        )
+        assertNotNull("窗口尺寸来自初始化配置，验证响应不必重复提供", service.prepare(config, info, true))
+    }
+
     @Test fun skipsWithoutPrivacyConfigOrFileContent() {
         val neverRead = GameboxTokenSource { error("不应读取文件") }
         val api = ApiClient(HttpTransport { error("不应请求接口") })
@@ -47,8 +58,7 @@ class GameboxLoginServiceTest {
 
     @Test fun acceptsProductionAppIconAndEmptyMobileWithoutFallingBack() {
         // 复现真机响应结构；账号 Token 使用测试值，不记录真实凭证。
-        val body = validResponse.replace("40%", "45%").replace("75%", "85%")
-            .replace("ceshi0203", "ceshi09022").replace("180****2115", "")
+        val body = validResponse.replace("ceshi0203", "ceshi09022").replace("180****2115", "")
         val service = GameboxLoginService(ApiClient(HttpTransport { ApiResponse(200, body) }), GameboxTokenSource { "file-token" })
         val authorization = service.prepare(config, info, true)
         assertNotNull("code=0 且 app_icon 有效时应进入待授权状态", authorization)
@@ -56,8 +66,6 @@ class GameboxLoginServiceTest {
         assertEquals("https://example.com/box.png", authorization.gameboxIcon)
         assertEquals("", authorization.mobile)
         assertEquals("ceshi09022", authorization.username)
-        assertEquals(450, authorization.width.pixels(1000, 1f))
-        assertEquals(850, authorization.height.pixels(1000, 1f))
         assertEquals("business-token", authorization.token)
         assertTrue(authorization.data.has("app_icon"))
     }
@@ -94,8 +102,6 @@ class GameboxLoginServiceTest {
             validResponse.replace("\"code\":0", "\"code\":\"0\""),
             validResponse.replace("business-token", " "),
             validResponse.replace("\"token\":\"business-token\"", "\"token\":123"),
-            validResponse.replace("40%", "NaN%"),
-            validResponse.replace("75%", "101%"),
             validResponse.replace("https://example.com/box.png", "file:///private/icon"),
             "{}", "null", "[]", "{bad", "{\"code\":0,\"data\":null}"
         )) {
@@ -127,12 +133,12 @@ class GameboxLoginServiceTest {
 
     @Test fun diagnosticsIdentifyHttpBusinessAndFieldFailuresWithoutResponseContents() {
         val missingIcon = JsonParser.parseString(validResponse).asJsonObject.apply { getAsJsonObject("data").remove("app_icon") }.toString()
-        val badWidth = JsonParser.parseString(validResponse).asJsonObject.apply { getAsJsonObject("data").addProperty("width", "private-token") }.toString()
+        val badGameIcon = JsonParser.parseString(validResponse).asJsonObject.apply { getAsJsonObject("data").addProperty("game_icon", "private-token") }.toString()
         for ((status, body, expected) in listOf(
             Triple(503, validResponse, "verify_http_failed:503"),
             Triple(200, """{"code":9,"msg":"private-token"}""", "response_business_rejected:9"),
             Triple(200, missingIcon, "response_invalid_field:app_icon"),
-            Triple(200, badWidth, "response_invalid_field:width")
+            Triple(200, badGameIcon, "response_invalid_field:game_icon")
         )) {
             val stages = mutableListOf<String>()
             val service = GameboxLoginService(ApiClient(HttpTransport { ApiResponse(status, body) }), GameboxTokenSource { "file-token" }, stages::add)

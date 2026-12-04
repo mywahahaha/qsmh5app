@@ -158,7 +158,7 @@ class MainActivityGameboxLoginTest {
         val activity = Robolectric.buildActivity(MainActivity::class.java).get()
         shadowOf(activity.application).denyPermissions(Manifest.permission.READ_EXTERNAL_STORAGE)
         val config = (InitConfigParser.parse("""{"code":0,"data":{
-            "gamebox":{"api":"https://example.com/verify","android":{"open":1,"app":["nonexistent-gamebox-fixture"]}},
+            "gamebox":{"api":"https://example.com/verify","width":80,"height":60,"android":{"open":1,"app":["nonexistent-gamebox-fixture"]}},
             "aliyunOnekeyConfig":{"open":1,"config":{"scheme_secret":"secret","exchange_url":"https://example.com/onekey"}},
             "h5Pages":{
                 "login":{"instance":"web_login","url":"https://example.com/login","width":"100%","height":"100%","left":0,"top":0},

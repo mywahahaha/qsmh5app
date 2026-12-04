@@ -3,7 +3,12 @@ package com.qishimeng.game.config
 import com.google.gson.JsonElement
 import java.net.URI
 
-data class GameboxConfig(val apiUrl: String, val apps: List<String>) {
+data class GameboxConfig(
+    val apiUrl: String,
+    val apps: List<String>,
+    val widthPercent: Int,
+    val heightPercent: Int
+) {
     companion object {
         // 此配置为可选登录分支，任何格式错误均不能中断初始化。
         fun parse(element: JsonElement?): GameboxConfig? = runCatching {
@@ -17,7 +22,12 @@ data class GameboxConfig(val apiUrl: String, val apps: List<String>) {
                 require(value.isJsonPrimitive && value.asJsonPrimitive.isString)
                 value.asString.also { require(isGameboxAppName(it)) }
             }?.takeIf { it.isNotEmpty() } ?: return null
-            GameboxConfig(api, apps.distinct())
+            fun percentage(name: String): Int {
+                val value = root.get(name) ?: error("gamebox.$name 缺失")
+                require(value.isJsonPrimitive && value.asJsonPrimitive.isNumber)
+                return value.asString.toInt().also { require(it in 1..100) }
+            }
+            GameboxConfig(api, apps.distinct(), percentage("width"), percentage("height"))
         }.getOrNull()
     }
 }

@@ -1,31 +1,9 @@
 package com.qishimeng.game.auth
 
-import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import com.qishimeng.game.config.isGameboxHttpUrl
-import kotlin.math.roundToInt
-
-data class GameboxDimension(val value: Float, val percent: Boolean) {
-    fun pixels(available: Int, density: Float): Int =
-        (if (percent) available * value / 100f else value * density).roundToInt().coerceIn(1, available.coerceAtLeast(1))
-
-    companion object {
-        fun parse(element: JsonElement): GameboxDimension {
-            require(element.isJsonPrimitive)
-            val primitive = element.asJsonPrimitive
-            require(primitive.isNumber || primitive.isString)
-            val text = primitive.asString.trim()
-            val percent = text.endsWith("%")
-            val value = text.removeSuffix("%").toFloat()
-            require(value.isFinite() && value > 0f && (!percent || value <= 100f))
-            return GameboxDimension(value, percent)
-        }
-    }
-}
 
 data class GameboxAuthorization(
-    val width: GameboxDimension,
-    val height: GameboxDimension,
     val gameboxIcon: String,
     val gameIcon: String,
     val appName: String,
@@ -52,8 +30,6 @@ data class GameboxAuthorization(
                 return null
             }
             GameboxAuthorization(
-                width = data.dimension("width"),
-                height = data.dimension("height"),
                 gameboxIcon = data.httpUrl("app_icon"),
                 gameIcon = data.httpUrl("game_icon"),
                 appName = data.string("app_name"),
@@ -76,10 +52,6 @@ data class GameboxAuthorization(
             if (element == null || !element.isJsonPrimitive || !element.asJsonPrimitive.isString) throw InvalidField(name)
             return element.asString.trim().takeIf(String::isNotBlank) ?: throw InvalidField(name)
         }
-
-        private fun JsonObject.dimension(name: String): GameboxDimension = try {
-            GameboxDimension.parse(get(name))
-        } catch (_: Exception) { throw InvalidField(name) }
 
         private fun JsonObject.httpUrl(name: String): String = string(name)
             .takeIf(::isGameboxHttpUrl) ?: throw InvalidField(name)

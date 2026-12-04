@@ -6,11 +6,16 @@ import org.junit.Test
 
 class InitConfigParserTest {
     @Test fun parsesGameboxAndDisablesOnlyGameboxWhenItsConfigurationIsInvalid() {
-        val valid = """{"api":"https://example.com/verify","android":{"open":1,"app":["first","second"]}}"""
+        val valid = """{"api":"https://example.com/verify","width":80,"height":60,"android":{"open":1,"app":["first","second"]}}"""
         val parsed = InitConfigParser.parse("""{"code":0,"data":{"gamebox":$valid}}""") as ParseResult.Success
-        assertEquals(GameboxConfig("https://example.com/verify", listOf("first", "second")), parsed.value.gamebox)
+        val gameboxConfig = parsed.value.gamebox!!
+        assertEquals(GameboxConfig("https://example.com/verify", listOf("first", "second"), 80, 60), gameboxConfig)
         for (gamebox in listOf(
             "null", "true", "[]", "{}",
+            valid.replace("\"width\":80,", ""),
+            valid.replace("\"height\":60,", ""),
+            valid.replace("\"width\":80", "\"width\":0"),
+            valid.replace("\"height\":60", "\"height\":101"),
             valid.replace("\"open\":1", "\"open\":0"),
             valid.replace("\"open\":1", "\"open\":1.1"),
             valid.replace("[\"first\",\"second\"]", "[]"),

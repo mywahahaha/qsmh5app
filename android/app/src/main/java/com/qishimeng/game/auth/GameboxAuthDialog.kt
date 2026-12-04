@@ -14,17 +14,18 @@ import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.ScrollView
 import android.widget.TextView
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.bumptech.glide.Glide
 import com.qishimeng.game.R
+import com.qishimeng.game.config.GameboxConfig
 import kotlin.math.roundToInt
 
 class GameboxAuthDialog(
     private val activity: Activity,
+    private val config: GameboxConfig,
     private val authorization: GameboxAuthorization,
     private val onConfirm: () -> Unit,
     private val onFallback: () -> Unit
@@ -36,21 +37,10 @@ class GameboxAuthDialog(
         background = rounded(Color.WHITE, 12f)
         clipToOutline = true
     }
-    private val content = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
     private val header = LinearLayout(activity).apply {
         gravity = Gravity.CENTER_VERTICAL
         setPadding(dp(12), 0, 0, 0)
         setBackgroundColor(Color.rgb(246, 246, 246))
-    }
-    private val body = object : ScrollView(activity) {
-        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-            if (View.MeasureSpec.getMode(heightMeasureSpec) != View.MeasureSpec.UNSPECIFIED) {
-                fitImagesToHeight(View.MeasureSpec.getSize(widthMeasureSpec), View.MeasureSpec.getSize(heightMeasureSpec))
-            }
-            super.onMeasure(widthMeasureSpec, heightMeasureSpec)
-        }
-    }.apply {
-        isFillViewport = true
     }
     private val description = text("检测到您已在“${authorization.appName}”登录", 14f, "gamebox_description").apply { includeFontPadding = false }
     private val question = text("是否以此账户登录游戏？", 14f, "gamebox_question").apply { includeFontPadding = false }
@@ -58,6 +48,7 @@ class GameboxAuthDialog(
         orientation = LinearLayout.VERTICAL
         gravity = Gravity.CENTER
         background = rounded(Color.rgb(248, 248, 248), 8f)
+        clipChildren = true
     }
     private val icons = LinearLayout(activity).apply { gravity = Gravity.CENTER }
     private val boxIcon = icon("游戏盒图标")
@@ -123,13 +114,13 @@ class GameboxAuthDialog(
         header.addView(title, LinearLayout.LayoutParams(0, -1, 1f))
         header.addView(close, LinearLayout.LayoutParams(dp(48), -1))
         panel.addView(header, LinearLayout.LayoutParams(-1, dp(42)))
-        panel.addView(body, LinearLayout.LayoutParams(-1, 0, 1f))
-        body.addView(content, FrameLayout.LayoutParams(-1, -2))
-        content.addView(description, LinearLayout.LayoutParams(-1, -2))
-        content.addView(question, LinearLayout.LayoutParams(-1, -2))
-        content.addView(accountCard, LinearLayout.LayoutParams(-1, -2, 1f))
-        accountCard.addView(icons, LinearLayout.LayoutParams(-1, -2))
-        icons.addView(boxIcon); icons.addView(arrow); icons.addView(gameIcon)
+        panel.addView(description, LinearLayout.LayoutParams(-1, -2))
+        panel.addView(question, LinearLayout.LayoutParams(-1, -2))
+        panel.addView(accountCard, LinearLayout.LayoutParams(-1, 0, 1f))
+        accountCard.addView(icons, LinearLayout.LayoutParams(-1, dp(76)))
+        icons.addView(boxIcon, LinearLayout.LayoutParams(dp(68), dp(68)))
+        icons.addView(arrow, LinearLayout.LayoutParams(dp(76), dp(76)))
+        icons.addView(gameIcon, LinearLayout.LayoutParams(dp(68), dp(68)))
         accountCard.addView(account, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(3) })
         panel.addView(buttons, LinearLayout.LayoutParams(-1, dp(30)))
         buttons.addView(cancelButton, LinearLayout.LayoutParams(0, dp(30), 1f).apply { rightMargin = dp(10) })
@@ -175,56 +166,37 @@ class GameboxAuthDialog(
 
     private fun layoutFor(width: Int, height: Int) {
         lastWidth = width; lastHeight = height
-        val panelWidth = authorization.width.pixels(width, activity.resources.displayMetrics.density)
-        val panelHeight = authorization.height.pixels(height, activity.resources.displayMetrics.density)
+        val panelWidth = (width * config.widthPercent / 100f).roundToInt().coerceIn(1, width)
+        val panelHeight = (height * config.heightPercent / 100f).roundToInt().coerceIn(1, height)
         val padding = minOf(dp(18), panelWidth / 18)
-        val verticalPadding = (padding * 0.5f).roundToInt()
-        val minimumTextViewport = maxOf(description.lineHeight + dp(3) * 2, question.lineHeight + dp(3) * 2, account.lineHeight + dp(1) * 2)
-        // 保留服务端尺寸；固定栏或基本可操作区域也放不下时继续其他登录方式。
-        if (panelHeight < dp(42) + dp(30) + verticalPadding * 2 + minimumTextViewport ||
+        val buttonVerticalSpacing = dp(12)
+        val descriptionTopSpacing = dp(5)
+        description.setPadding(0, dp(3), 0, dp(3))
+        question.setPadding(0, dp(3), 0, dp(3))
+        val textWidth = View.MeasureSpec.makeMeasureSpec((panelWidth - padding * 2).coerceAtLeast(1), View.MeasureSpec.EXACTLY)
+        val textHeight = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+        description.measure(textWidth, textHeight)
+        question.measure(textWidth, textHeight)
+        // 标题、说明和按钮保持固定；剩余空间只交给图标账号区域。
+        val fixedHeight = dp(42) + descriptionTopSpacing + description.measuredHeight + question.measuredHeight +
+            dp(7) + dp(30) + buttonVerticalSpacing * 2
+        if (panelHeight < fixedHeight ||
             panelWidth < padding * 2 + (dp(10) + dp(30)) * 2) {
             finishChoice(false)
             return
         }
         panel.layoutParams = FrameLayout.LayoutParams(panelWidth, panelHeight, Gravity.CENTER)
-        body.setPadding(padding, verticalPadding, padding, 0)
+        description.layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
+            leftMargin = padding; rightMargin = padding; topMargin = descriptionTopSpacing
+        }
+        question.layoutParams = LinearLayout.LayoutParams(-1, -2).apply { leftMargin = padding; rightMargin = padding }
         buttons.layoutParams = LinearLayout.LayoutParams(-1, dp(30)).apply {
-            leftMargin = padding; rightMargin = padding; bottomMargin = verticalPadding
+            leftMargin = padding; rightMargin = padding
+            topMargin = buttonVerticalSpacing; bottomMargin = buttonVerticalSpacing
         }
         accountCard.setPadding(padding, dp(7), padding, dp(7))
-        accountCard.layoutParams = LinearLayout.LayoutParams(-1, -2, 1f).apply { topMargin = dp(7); bottomMargin = dp(10) }
-        description.setPadding(0, dp(3), 0, dp(3))
-        question.setPadding(0, dp(3), 0, dp(3))
-    }
-
-    private fun fitImagesToHeight(width: Int, height: Int) {
-        val contentWidth = (width - body.paddingLeft - body.paddingRight).coerceAtLeast(0)
-        val unspecified = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
-        val textWidth = View.MeasureSpec.makeMeasureSpec(contentWidth, View.MeasureSpec.EXACTLY)
-        description.measure(textWidth, unspecified)
-        question.measure(textWidth, unspecified)
-        val accountWidth = (contentWidth - accountCard.paddingLeft - accountCard.paddingRight).coerceAtLeast(0)
-        account.measure(View.MeasureSpec.makeMeasureSpec(accountWidth, View.MeasureSpec.EXACTLY), unspecified)
-        val cardMargins = accountCard.layoutParams as LinearLayout.LayoutParams
-        val accountMargins = account.layoutParams as LinearLayout.LayoutParams
-        val available = height - body.paddingTop - body.paddingBottom - description.measuredHeight - question.measuredHeight -
-            cardMargins.topMargin - cardMargins.bottomMargin - accountCard.paddingTop - accountCard.paddingBottom -
-            account.measuredHeight - accountMargins.topMargin - accountMargins.bottomMargin
-        val originalSize = minOf(dp(76), contentWidth / 4).coerceAtLeast(1)
-        val rowSize = minOf(originalSize, available.coerceAtLeast(0))
-        val imageSize = (rowSize * 0.9f).roundToInt()
-        // 先缩图再测量正文；若文字本身仍放不下，只滚动正文，底部按钮保持固定。
-        setSize(icons, -1, rowSize)
-        setSize(boxIcon, imageSize, imageSize)
-        setSize(gameIcon, imageSize, imageSize)
-        setSize(arrow, rowSize, rowSize)
-        arrow.textSize = 38f * rowSize / originalSize
-    }
-
-    private fun setSize(view: View, width: Int, height: Int) {
-        val params = view.layoutParams
-        if (params == null || params.width != width || params.height != height) {
-            view.layoutParams = LinearLayout.LayoutParams(width, height)
+        accountCard.layoutParams = LinearLayout.LayoutParams(-1, 0, 1f).apply {
+            leftMargin = padding; rightMargin = padding; topMargin = dp(7)
         }
     }
 

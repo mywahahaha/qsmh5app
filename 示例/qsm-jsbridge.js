@@ -113,6 +113,9 @@
         waitCloseWelfarepage: waitCloseWelfarepage === true
       });
     },
+    saveImgBase64: function (base64) {
+      return callNativeBridge('saveImgBase64', base64);
+    },
     isAppInstalled: function (packageName) {
       return callNativeBridge('isAppInstalled', { packageName: packageName });
     },

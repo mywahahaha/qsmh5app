@@ -8,6 +8,7 @@ function loadBridge() {
   const calls = [];
   const window = {
     QSMH5APP: {
+      saveImgBase64(args, callback) { calls.push({ method: 'saveImgBase64', args, callback }); },
       isAppInstalled(args, callback) { calls.push({ method: 'isAppInstalled', args, callback }); },
       openApp(args, callback) { calls.push({ method: 'openApp', args, callback }); }
     }
@@ -37,4 +38,15 @@ test('参数错误与缺少原生环境时 Promise 拒绝而非误报未安装',
   await assert.rejects(result, error => error.code === 1001);
   delete window.QSMH5APP;
   await assert.rejects(window.GameBridge.openApp('com.me74.qsmhz'), /未检测到/);
+});
+
+test('保存图片 Promise 传递 Base64 并保持数字结果', async () => {
+  const { window, calls } = loadBridge();
+  const result = window.GameBridge.saveImgBase64('YWJj');
+  assert.equal(calls[0].args, 'YWJj');
+  calls[0].callback({ code: 0, msg: 'ok', data: 1 });
+  assert.equal(await result, 1);
+  const failed = window.GameBridge.saveImgBase64('');
+  calls[1].callback({ code: 1001, msg: '图片无效', data: 0 });
+  await assert.rejects(failed, error => error.code === 1001);
 });

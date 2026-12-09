@@ -32,6 +32,7 @@ class BridgeActions(
     private val cancelPendingWelfareOpen: () -> Unit = {},
     private val getWelfareInfo: () -> WelfarePageInfo? = { null },
     private val changeGameUrl: (String, Boolean) -> Boolean = webContainer::changeGameUrl,
+    private val saveImage: (Any?, (BridgeResult) -> Unit) -> Unit = { _, callback -> callback(BridgeResult(9999, "相册保存不可用", 0)) },
     private val closeWelfarePageAction: (Any?, Boolean) -> Boolean = { mode, loadPendingGameUrl ->
         val pendingUrl = if (loadPendingGameUrl) webContainer.takePendingGameUrl()
         else null.also { webContainer.clearPendingGameUrl() }
@@ -48,6 +49,7 @@ class BridgeActions(
     fun dispatch(method: String, args: Any?, completion: (BridgeResult, () -> Unit) -> Unit) {
         when (method) {
             "requestPhoneLogin" -> requestPhoneLogin(completion)
+            "saveImgBase64" -> saveImage(args) { completion(it, {}) }
             else -> completion(dispatchSync(method, args), {})
         }
     }

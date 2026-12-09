@@ -3,8 +3,8 @@
 ## 文档信息
 
 - 项目：qishimeng_h5_sdk
-- 文档版本：v0.20
-- 更新日期：2026-11-12
+- 文档版本：v0.21
+- 更新日期：2026-12-09
 - 状态：业务规则已对齐需求文档；Bridge 签名仍需 Android/H5 联调确认
 
 ## 1. 概述与通用约定
@@ -72,6 +72,7 @@ QSMH5APP.getAccountToken({}, function (result) {
 | `saveGameRole` | H5 → 原生 | 游戏角色 | 按游戏 ID 全量替换角色信息 |
 | `getGameRole` | H5 → 原生 | 游戏角色 | 按游戏 ID 获取本地角色信息 |
 | `saveLocalStorage` | H5 → 原生 | 本地存储 | 以键值对象或键值对象数组保存数据，同名 key 覆盖 |
+| `saveImgBase64` | H5 → 原生 | 相册（Android） | 保存 Base64 图片至系统相册，data 为数字 1 或 0 |
 | `getLocalStorage` | H5 → 原生 | 本地存储 | 按 key 读取字符串，不存在时为空字符串 |
 | `isAppInstalled` | H5 → 原生 | 第三方应用 | 按包名异步检测应用是否安装 |
 | `openApp` | H5 → 原生 | 第三方应用 | 按包名打开应用的系统启动入口 |
@@ -481,6 +482,31 @@ document.getElementById("open-game").addEventListener("click", function () {
 - 仅在业务需要时查询指定包，按分发平台政策最小化查询范围，并在隐私政策中披露用途，不进行全量应用枚举。
 - 示例脚本另提供 `GameBridge.isAppInstalled(packageName)`、`GameBridge.openApp(packageName)`，Promise 成功直接得到布尔值，非零 `code` 则 reject。完整按钮示例见 `示例/vue2-jsbridge-demo.html`。
 
+### 3.9 保存 Base64 图片（Android）
+
+#### `saveImgBase64`
+
+- 调用：`QSMH5APP.saveImgBase64(base64, callback)`。参数直接传字符串。
+- 支持纯 Base64 和 `data:image/png;base64,...` 形式的图片 Data URL；忽略 Base64 中的空白和换行。
+- 支持 PNG、JPEG、WebP、GIF、BMP，以实际图片内容识别类型并保留原始文件。Base64 输入不超过 24 MiB，图片不超过 1600 万像素。
+- 保存位置为系统公共相册 `Pictures/QSMH5App`，每次保存使用独立文件名。
+- 沿用统一 `Result`：保存成功为 `{code: 0, msg: "ok", data: 1}`；参数错误为 `{code: 1001, msg: "具体原因", data: 0}`；权限拒绝、写入失败等为 `{code: 9999, msg: "具体原因", data: 0}`。
+- `data` 是数字，只有实际写入并发布到相册后返回 `1`。请求异步执行，每个请求只交付一次结果。
+- Android 6–9 首次保存时按需申请存储写入权限；Android 10 及以上无需申请相册读取或存储写入权限。
+- 当前仅 Android 实现；iOS 尚未实现，不应直接调用。
+
+```js
+QSMH5APP.saveImgBase64(base64String, function (result) {
+  if (result.code === 0 && result.data === 1) {
+    console.log('已保存到相册');
+  } else {
+    console.log('保存失败：' + result.msg); // result.data === 0
+  }
+});
+```
+
+使用 `示例/qsm-jsbridge.js` 时也可以调用 `GameBridge.saveImgBase64(base64String)`：Promise 成功 resolve 数字 `1`，失败 reject，错误对象带 `code`。
+
 ## 4. H5 屏幕适配
 
 Android 与 iOS 在实际方向和宿主尺寸稳定后，会按当前可见区域重新布局所有仍打开的 H5 WebView；方向切换后新打开的页面和 `changeGameUrl` 加载的新文档也按当前实际方向布局。Native 不发送私有方向通知。
@@ -626,6 +652,7 @@ else window.addEventListener('QSMH5APPReady', initializeH5Bridge, {once: true});
 | `changeScreenmode` | 已实现横竖屏强制切换和幂等成功返回 | 已实现横竖屏强制切换和幂等成功返回 | 参数只接受 `horizontal` / `vertical` |
 | `setFloatingBall` | 已实现，福利置顶临时隐藏 | 已实现，同显隐/激活及恢复规则 | 调用通用；传布尔 `show/active`，缺初始化配置时 `code=0,data=false` |
 | `saveGameRole` / `getGameRole` | 已实现 | 尚未实现，返回非零错误 | 当前按 `deviceType` 隐藏 iOS 相关入口或提供 H5 自身降级 |
+| `saveImgBase64` | 接收 Base64 字符串，Result.data 为数字 1 或 0 | 尚未实现 | 当前仅 Android 使用 |
 | `isAppInstalled` / `openApp` | 接受安卓包名，受系统可见性限制 | 尚未实现，返回非零错误 | 当前仅 Android 使用；不能把安卓包名直接用于 iOS |
 | `revokePrivacyPolicy` | 当前注入器没有此方法 | 已实现原生确认和清理 | iOS 专属；先判断方法存在再调用 |
 | `getWelfareInfo` | 已实现 | 已实现 | 当前有效大厅文档读取本轮入场方向 |

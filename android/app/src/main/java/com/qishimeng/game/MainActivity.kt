@@ -37,6 +37,7 @@ import com.qishimeng.game.auth.OnekeyAuthGateway
 import com.qishimeng.game.auth.OnekeyLoginService
 import com.qishimeng.game.auth.TokenLoginOutcome
 import com.qishimeng.game.auth.TokenLoginService
+import com.qishimeng.game.bridge.ImageGallerySaver
 import com.qishimeng.game.bridge.BridgeActions
 import com.qishimeng.game.bridge.BridgeLocalStorage
 import com.qishimeng.game.bridge.ExternalApps
@@ -79,6 +80,7 @@ import java.util.concurrent.Executors
 import java.io.IOException
 
 class MainActivity : AppCompatActivity() {
+    private val imageGallerySaver = ImageGallerySaver(this)
     private val background = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "qsm-startup").apply { isDaemon = true }
     }
@@ -232,6 +234,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        imageGallerySaver.close()
         clearGameboxLogin()
         mainHandler.removeCallbacks(cutoutInsetsFallback)
         pendingHostLayoutListener?.let { host.removeOnLayoutChangeListener(it) }
@@ -711,6 +714,7 @@ class MainActivity : AppCompatActivity() {
             changeGameUrl = { url, waitCloseWelfarepage ->
                 webContainer?.changeGameUrl(url, waitCloseWelfarepage) ?: false
             },
+            saveImage = imageGallerySaver::save,
             closeWelfarePageAction = ::closeWelfarePageFromBridge
         )
         val bridge = BridgeJavascriptInterface(webView, actions) {

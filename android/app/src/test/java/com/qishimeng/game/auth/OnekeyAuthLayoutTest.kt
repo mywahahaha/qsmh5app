@@ -6,6 +6,7 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
+import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -130,6 +131,58 @@ class OnekeyAuthLayoutTest {
             (checkbox.top + checkbox.translationY + checkbox.height / 2f)) <= 1)
         assertTrue("两行协议需要比复选框更高的文字区", protocol.height > checkbox.height)
         assertTrue("复选框周围应有额外点击范围", row.touchDelegate != null)
+    }
+
+    @Test fun otherLoginCentersBetweenFullButtonAndProtocolAcrossRelayouts() {
+        val root = FrameLayout(activity)
+        val button = FrameLayout(activity).apply { setOnClickListener {} }
+        val buttonLabel = TextView(activity).apply { id = sdkId("authsdk_login_view"); text = "本机号码一键登录" }
+        button.addView(buttonLabel, FrameLayout.LayoutParams(dp(160), dp(16)))
+        root.addView(button, FrameLayout.LayoutParams(dp(200), dp(40)).apply { topMargin = dp(60) })
+        val switchParent = FrameLayout(activity)
+        root.addView(switchParent, FrameLayout.LayoutParams(-1, -1).apply { topMargin = dp(20) })
+        val switch = TextView(activity).apply { id = sdkId("authsdk_switch_view"); text = "使用其他方式登录" }
+        switchParent.addView(switch, FrameLayout.LayoutParams(dp(180), dp(32)).apply { topMargin = dp(90) })
+        val row = RelativeLayout(activity)
+        root.addView(row, FrameLayout.LayoutParams(dp(220), -2, Gravity.BOTTOM).apply { bottomMargin = dp(16) })
+        val checkbox = CheckBox(activity).apply { id = sdkId("pns_protocol_checkbox") }
+        row.addView(checkbox, RelativeLayout.LayoutParams(dp(18), dp(18)))
+        val protocol = TextView(activity).apply { id = sdkId("pns_protocol_textview") }
+        row.addView(protocol, RelativeLayout.LayoutParams(dp(180), -2).apply {
+            addRule(RelativeLayout.RIGHT_OF, checkbox.id)
+        })
+        OnekeyAuthUi::class.java.getDeclaredMethod("styleSdkControls", View::class.java)
+            .apply { isAccessible = true }.invoke(OnekeyAuthUi, root)
+
+        fun layout(height: Int) {
+            root.measure(
+                View.MeasureSpec.makeMeasureSpec(dp(320), View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(dp(height), View.MeasureSpec.EXACTLY)
+            )
+            root.layout(0, 0, dp(320), dp(height))
+        }
+        for (height in listOf(500, 210)) {
+            for (text in listOf("我已阅读并同意", "我已阅读并同意用户注册协议、隐私政策和运营商认证服务协议")) {
+                protocol.text = text
+                repeat(2) {
+                    layout(height)
+                    val switchTop = switchParent.top + switch.top + switch.translationY
+                    assertEquals("文字上下留白应相等，重复布局不得累计位移",
+                        switchTop - button.bottom, row.top - switchTop - switch.height, 1f)
+                    assertTrue(switchTop >= button.bottom)
+                    assertEquals(dp(60), button.top)
+                    assertEquals(dp(40), button.height)
+                    assertEquals(dp(height - 16), row.bottom)
+                    assertEquals(dp(5), switch.paddingBottom)
+                }
+            }
+        }
+        // 空间不足时回退，不移动其他控件；恢复尺寸后重新居中。
+        layout(120)
+        assertEquals(0f, switch.translationY, 0f)
+        layout(500)
+        val switchTop = switchParent.top + switch.top + switch.translationY
+        assertEquals(switchTop - button.bottom, row.top - switchTop - switch.height, 1f)
     }
 
     @Test fun wrappedCheckboxMovesWithItsContainerSoTheIconIsNotClipped() {

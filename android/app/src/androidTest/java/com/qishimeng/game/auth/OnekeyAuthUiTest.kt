@@ -179,6 +179,14 @@ class OnekeyAuthUiTest {
                 rectangles.zipWithNext().forEach { (above, below) ->
                     assertTrue("授权控件不能重叠：$above / $below", above.bottom <= below.top)
                 }
+                val protocolAncestors = generateSequence(protocol.parent as? View) { it.parent as? View }.toSet()
+                val protocolRow = generateSequence(checkbox.parent as? View) { it.parent as? View }
+                    .first { it in protocolAncestors }
+                fun top(view: View): Int = IntArray(2).also(view::getLocationInWindow)[1]
+                val buttonBottom = top(loginButton) + loginButton.height
+                val privacyTop = top(protocolRow)
+                assertEquals("其他方式登录应在完整登录按钮与协议区域之间居中",
+                    (buttonBottom + privacyTop) / 2f, top(switch) + switch.height / 2f, 2f)
                 val dialogBottom = rectangles.first().top + (ui.dialogHeight * activity.resources.displayMetrics.density).toInt()
                 assertTrue("完整协议文字必须处于弹窗内部", rectangles.last().top + protocol.height <= dialogBottom)
                 assertEquals("协议不能被底部裁切", protocol.height, rectangles.last().height())

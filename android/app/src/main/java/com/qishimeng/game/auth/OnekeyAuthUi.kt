@@ -50,6 +50,7 @@ object OnekeyAuthUi {
         val buttonY = if (compact) sloganY + ceil(sloganSize * 1.5f).toInt() + 3
             else maxOf(sloganY + 20, 38 + (contentHeight * 0.39f).toInt())
         val buttonHeight = if (compact) (26 * scale).toInt().coerceAtLeast(16) else (height * 0.13f).toInt().coerceIn(30, 44)
+        // SDK 初始位置；完成布局后在登录按钮与协议区域之间居中。
         val switchY = buttonY + buttonHeight + if (compact) 8 else 17
 
         val builder = AuthUIConfig.Builder()
@@ -161,6 +162,13 @@ object OnekeyAuthUi {
         val switchId = sdkId("authsdk_switch_view")
         val checkboxId = sdkId("pns_protocol_checkbox")
         val protocolId = sdkId("pns_protocol_textview")
+        val loginId = sdkId("authsdk_login_view")
+        val loginView = loginId.takeIf { it != 0 }?.let { root.findViewById<View>(it) }
+        // SDK 的登录文字可能位于可点击按钮容器内，以完整按钮作为上边界。
+        val loginButton = loginView?.let { view ->
+            generateSequence(view) { it.parent as? View }.takeWhile { it !== root }
+                .firstOrNull { it.hasOnClickListeners() } ?: view
+        }
         fun descendants(view: View): Sequence<View> = sequence {
             yield(view)
             if (view is android.view.ViewGroup) {
@@ -222,8 +230,39 @@ object OnekeyAuthUi {
             bounds.intersect(0, 0, row.width, row.height)
             row.touchDelegate = TouchDelegate(bounds, checkbox)
         }
-        row.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> alignProtocol() }
+        fun topInRoot(view: View): Float {
+            var current = view
+            var top = 0f
+            while (current !== root) {
+                top += current.top + current.translationY
+                current = current.parent as View
+                top -= current.scrollY
+            }
+            return top
+        }
+        fun centerOtherLogin() {
+            val button = loginButton ?: return
+            if (button.height == 0 || row.height == 0 || switch.height == 0) return
+            val buttonBottom = topInRoot(button) + button.height
+            val privacyTop = topInRoot(row)
+            if (privacyTop - buttonBottom < switch.height) {
+                // 空间不足时保留 SDK 初始位置，不挤动登录按钮或协议。
+                switch.translationY = 0f
+                return
+            }
+            val targetTop = (buttonBottom + privacyTop - switch.height) / 2f
+            switch.translationY += targetTop - topInRoot(switch)
+        }
+        val layoutListener = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            alignProtocol()
+            centerOtherLogin()
+        }
+        row.addOnLayoutChangeListener(layoutListener)
+        switch.addOnLayoutChangeListener(layoutListener)
+        loginButton?.addOnLayoutChangeListener(layoutListener)
+        root.addOnLayoutChangeListener(layoutListener)
         alignProtocol()
+        centerOtherLogin()
         return true
     }
 }

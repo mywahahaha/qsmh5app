@@ -221,6 +221,16 @@ object OnekeyAuthUi {
             }
             return x to y
         }
+        fun leftInRoot(view: View): Float {
+            var current = view
+            var left = 0f
+            while (current !== root) {
+                left += current.left + current.translationX
+                current = current.parent as View
+                left -= current.scrollX
+            }
+            return left
+        }
         fun alignProtocol() {
             if (row.width == 0 || protocol.width == 0) return
             val checkboxPosition = positionInRow(checkbox)
@@ -230,6 +240,11 @@ object OnekeyAuthUi {
             if (requiredPadding > 0) {
                 protocol.setPadding(protocol.paddingLeft + requiredPadding,
                     protocol.paddingTop, protocol.paddingRight, protocol.paddingBottom)
+            }
+            loginButton?.takeIf { it.width > 0 }?.let { button ->
+                // 以完整按钮左缘对齐协议文字起点，复选框随协议行平移；不累计位移。
+                val protocolTextLeft = leftInRoot(protocol) + protocol.compoundPaddingLeft
+                row.translationX += leftInRoot(button) - protocolTextLeft
             }
             val textCenter = protocolPosition.second + protocol.height / 2f
             val checkboxTop = (textCenter - checkbox.height / 2f)

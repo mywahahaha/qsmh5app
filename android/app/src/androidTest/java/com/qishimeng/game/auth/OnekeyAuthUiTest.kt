@@ -162,6 +162,9 @@ class OnekeyAuthUiTest {
                 assertEquals("复选框上下不能被裁切", checkbox.height, checkboxVisible.height())
                 loginButton = generateSequence(button as View?) { it.parent as? View }
                     .first { it.hasOnClickListeners() }
+                val buttonLeft = IntArray(2).also(loginButton::getLocationInWindow)[0]
+                val protocolTextLeft = IntArray(2).also(protocol::getLocationInWindow)[0] + protocol.compoundPaddingLeft
+                assertEquals("协议文字起点应与一键登录按钮左缘对齐", buttonLeft.toFloat(), protocolTextLeft.toFloat(), 1f)
                 assertFalse(checkbox.isChecked)
                 val x = protocol.paddingLeft + protocol.layout.getPrimaryHorizontal(2)
                 val y = protocol.paddingTop + (protocol.layout.getLineTop(0) + protocol.layout.getLineBottom(0)) / 2f

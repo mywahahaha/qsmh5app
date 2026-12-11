@@ -138,18 +138,21 @@ class OnekeyAuthLayoutTest {
         assertTrue("复选框周围应有额外点击范围", row.touchDelegate != null)
     }
 
-    @Test fun otherLoginCentersBetweenFullButtonAndProtocolAcrossRelayouts() {
+    @Test fun protocolAlignsWithButtonLeftAndOtherLoginCentersAcrossRelayouts() {
         val root = FrameLayout(activity)
         val button = FrameLayout(activity).apply { setOnClickListener {} }
         val buttonLabel = TextView(activity).apply { id = sdkId("authsdk_login_view"); text = "本机号码一键登录" }
-        button.addView(buttonLabel, FrameLayout.LayoutParams(dp(160), dp(16)))
-        root.addView(button, FrameLayout.LayoutParams(dp(200), dp(40)).apply { topMargin = dp(60) })
+        button.addView(buttonLabel, FrameLayout.LayoutParams(dp(160), dp(16)).apply { leftMargin = dp(12) })
+        root.addView(button, FrameLayout.LayoutParams(dp(200), dp(40), Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(60) })
         val switchParent = FrameLayout(activity)
         root.addView(switchParent, FrameLayout.LayoutParams(-1, -1).apply { topMargin = dp(20) })
         val switch = TextView(activity).apply { id = sdkId("authsdk_switch_view"); text = "使用其他方式登录" }
         switchParent.addView(switch, FrameLayout.LayoutParams(dp(180), dp(32)).apply { topMargin = dp(90) })
         val row = RelativeLayout(activity)
-        root.addView(row, FrameLayout.LayoutParams(dp(220), -2, Gravity.BOTTOM).apply { bottomMargin = dp(16) })
+        root.addView(row, FrameLayout.LayoutParams(dp(220), -2, Gravity.BOTTOM).apply {
+            leftMargin = dp(24)
+            bottomMargin = dp(16)
+        })
         val checkbox = CheckBox(activity).apply { id = sdkId("pns_protocol_checkbox") }
         row.addView(checkbox, RelativeLayout.LayoutParams(dp(20), dp(20)))
         val protocol = TextView(activity).apply { id = sdkId("pns_protocol_textview") }
@@ -159,18 +162,21 @@ class OnekeyAuthLayoutTest {
         OnekeyAuthUi::class.java.getDeclaredMethod("styleSdkControls", View::class.java)
             .apply { isAccessible = true }.invoke(OnekeyAuthUi, root)
 
-        fun layout(height: Int) {
+        fun layout(height: Int, width: Int = 320) {
             root.measure(
-                View.MeasureSpec.makeMeasureSpec(dp(320), View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(dp(width), View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(dp(height), View.MeasureSpec.EXACTLY)
             )
-            root.layout(0, 0, dp(320), dp(height))
+            root.layout(0, 0, dp(width), dp(height))
         }
         for (height in listOf(500, 210)) {
             for (text in listOf("我已阅读并同意", "我已阅读并同意用户注册协议、隐私政策和运营商认证服务协议")) {
                 protocol.text = text
                 repeat(2) {
-                    layout(height)
+                    layout(height, if (it == 0) 320 else 400)
+                    val protocolTextLeft = row.left + row.translationX + protocol.left + protocol.compoundPaddingLeft
+                    assertEquals("协议文字应对齐完整按钮左缘，尺寸改变及重复布局不累计位移",
+                        button.left.toFloat(), protocolTextLeft, 1f)
                     val switchTop = switchParent.top + switch.top + switch.translationY
                     assertEquals("文字上下留白应相等，重复布局不得累计位移",
                         switchTop - button.bottom, row.top - switchTop - switch.height, 1f)

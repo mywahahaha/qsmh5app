@@ -68,8 +68,8 @@ class OnekeyAuthUiTest {
         assertEquals(12, ui.sloganTextSize)
         assertEquals(14, ui.switchAccTextSize)
         assertEquals(11, ui.privacyTextSize)
-        assertEquals(18, ui.checkBoxWidth)
-        assertEquals(18, ui.checkBoxHeight)
+        assertEquals(20, ui.checkBoxWidth)
+        assertEquals(20, ui.checkBoxHeight)
         assertTrue("其他方式登录与按钮的间距增加 5dp", ui.switchOffsetY >= ui.logBtnOffsetY + ui.logBtnHeight + 17)
         assertTrue("协议应从底部定位并保留间距", ui.privacyOffsetY_B >= 8)
         assertEquals(Color.rgb(85, 85, 85), ui.numberColor)
@@ -157,6 +157,9 @@ class OnekeyAuthUiTest {
                 val switch = texts.single { it.text.toString() == "使用其他方式登录" }
                 val protocol = texts.single { it.text.toString().contains("用户注册协议与隐私政策") }
                 val checkbox = descendants(root).filterIsInstance<CheckBox>().single()
+                val checkboxVisible = Rect()
+                assertTrue(checkbox.getGlobalVisibleRect(checkboxVisible))
+                assertEquals("复选框上下不能被裁切", checkbox.height, checkboxVisible.height())
                 loginButton = generateSequence(button as View?) { it.parent as? View }
                     .first { it.hasOnClickListeners() }
                 assertFalse(checkbox.isChecked)

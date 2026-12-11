@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.LayoutInflater
@@ -85,12 +86,12 @@ class OnekeyAuthLayoutTest {
     }
 
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    @Test fun checkedAndUncheckedCheckboxesAreEighteenDpCircles() {
+    @Test fun checkedAndUncheckedCheckboxesAreTwentyDpCircles() {
         for (resource in listOf(R.drawable.onekey_checkbox_checked, R.drawable.onekey_checkbox_unchecked)) {
             val drawable = activity.getDrawable(resource)!!
-            assertEquals(dp(18), drawable.intrinsicWidth)
-            assertEquals(dp(18), drawable.intrinsicHeight)
-            val bitmap = Bitmap.createBitmap(dp(18), dp(18), Bitmap.Config.ARGB_8888)
+            assertEquals(dp(20), drawable.intrinsicWidth)
+            assertEquals(dp(20), drawable.intrinsicHeight)
+            val bitmap = Bitmap.createBitmap(dp(20), dp(20), Bitmap.Config.ARGB_8888)
             drawable.setBounds(0, 0, bitmap.width, bitmap.height)
             drawable.draw(Canvas(bitmap))
             assertEquals("圆形四角必须透明", 0, Color.alpha(bitmap.getPixel(0, 0)))
@@ -106,7 +107,7 @@ class OnekeyAuthLayoutTest {
         val row = RelativeLayout(activity)
         root.addView(row)
         val checkbox = CheckBox(activity).apply { id = sdkId("pns_protocol_checkbox") }
-        row.addView(checkbox, RelativeLayout.LayoutParams(dp(18), dp(18)))
+        row.addView(checkbox, RelativeLayout.LayoutParams(dp(20), dp(20)))
         val protocol = TextView(activity).apply {
             id = sdkId("pns_protocol_textview")
             text = "我已阅读并同意用户注册协议与隐私政策"
@@ -146,7 +147,7 @@ class OnekeyAuthLayoutTest {
         val row = RelativeLayout(activity)
         root.addView(row, FrameLayout.LayoutParams(dp(220), -2, Gravity.BOTTOM).apply { bottomMargin = dp(16) })
         val checkbox = CheckBox(activity).apply { id = sdkId("pns_protocol_checkbox") }
-        row.addView(checkbox, RelativeLayout.LayoutParams(dp(18), dp(18)))
+        row.addView(checkbox, RelativeLayout.LayoutParams(dp(20), dp(20)))
         val protocol = TextView(activity).apply { id = sdkId("pns_protocol_textview") }
         row.addView(protocol, RelativeLayout.LayoutParams(dp(180), -2).apply {
             addRule(RelativeLayout.RIGHT_OF, checkbox.id)
@@ -185,6 +186,51 @@ class OnekeyAuthLayoutTest {
         assertEquals(switchTop - button.bottom, row.top - switchTop - switch.height, 1f)
     }
 
+    @Test fun checkboxRemainsFullyVisibleBesideShortAndWrappedProtocolText() {
+        for (wrapped in listOf(false, true)) {
+            val root = FrameLayout(activity)
+            root.addView(TextView(activity).apply {
+                id = sdkId("authsdk_switch_view")
+                text = "使用其他方式登录"
+            })
+            val row = RelativeLayout(activity)
+            root.addView(row, FrameLayout.LayoutParams(dp(240), ViewGroup.LayoutParams.WRAP_CONTENT))
+            val checkbox = CheckBox(activity).apply { id = sdkId("pns_protocol_checkbox") }
+            val branch = if (wrapped) FrameLayout(activity).apply {
+                id = View.generateViewId()
+                addView(checkbox, FrameLayout.LayoutParams(dp(20), dp(20)))
+            } else checkbox
+            row.addView(branch, RelativeLayout.LayoutParams(dp(20), dp(20)))
+            val protocol = TextView(activity).apply {
+                id = sdkId("pns_protocol_textview")
+                textSize = 11f
+                includeFontPadding = false
+            }
+            row.addView(protocol, RelativeLayout.LayoutParams(dp(180), ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                addRule(RelativeLayout.RIGHT_OF, branch.id)
+            })
+            OnekeyAuthUi::class.java.getDeclaredMethod("styleSdkControls", View::class.java)
+                .apply { isAccessible = true }.invoke(OnekeyAuthUi, root)
+            for (text in listOf("我已阅读并同意", "我已阅读并同意用户注册协议、隐私政策和运营商认证服务协议", "我已阅读并同意")) {
+                protocol.text = text
+                repeat(2) {
+                    root.measure(
+                        View.MeasureSpec.makeMeasureSpec(dp(320), View.MeasureSpec.EXACTLY),
+                        View.MeasureSpec.makeMeasureSpec(dp(500), View.MeasureSpec.EXACTLY)
+                    )
+                    root.layout(0, 0, dp(320), dp(500))
+                    val visible = Rect()
+                    assertTrue(checkbox.getGlobalVisibleRect(visible))
+                    assertEquals("单行、多行及重复布局时图标上下均不能被父容器裁切", checkbox.height, visible.height())
+                    val checkboxTop = branch.top + branch.translationY + if (wrapped) checkbox.top else 0
+                    assertTrue("图标顶部不能移出协议行", checkboxTop >= 0f)
+                    assertTrue("图标底部不能移出协议行", checkboxTop + checkbox.height <= row.height)
+                    assertEquals(protocol.top + protocol.height / 2f, checkboxTop + checkbox.height / 2f, 1f)
+                }
+            }
+        }
+    }
+
     @Test fun wrappedCheckboxMovesWithItsContainerSoTheIconIsNotClipped() {
         val root = FrameLayout(activity)
         root.addView(TextView(activity).apply {
@@ -194,9 +240,9 @@ class OnekeyAuthLayoutTest {
         val row = RelativeLayout(activity)
         root.addView(row)
         val holder = FrameLayout(activity).apply { id = View.generateViewId() }
-        row.addView(holder, RelativeLayout.LayoutParams(dp(18), dp(18)))
+        row.addView(holder, RelativeLayout.LayoutParams(dp(20), dp(20)))
         val checkbox = CheckBox(activity).apply { id = sdkId("pns_protocol_checkbox") }
-        holder.addView(checkbox, FrameLayout.LayoutParams(dp(18), dp(18)))
+        holder.addView(checkbox, FrameLayout.LayoutParams(dp(20), dp(20)))
         val protocol = TextView(activity).apply {
             id = sdkId("pns_protocol_textview")
             text = "我已阅读并同意用户注册协议与隐私政策"

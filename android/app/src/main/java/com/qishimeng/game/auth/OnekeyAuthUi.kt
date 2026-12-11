@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.pm.ActivityInfo
 import android.graphics.Color
 import android.graphics.Rect
+import android.graphics.Typeface
 import android.view.Gravity
 import android.view.TouchDelegate
 import android.view.View
@@ -80,7 +81,7 @@ object OnekeyAuthUi {
             .setLogBtnTextSizeDp(if (compact) (14 * scale).toInt().coerceAtLeast(9) else 16)
             .setLogBtnBackgroundPath("onekey_login_button")
             .setLogBtnLayoutGravity(Gravity.CENTER_HORIZONTAL)
-            .setLogBtnWidth((width * 0.82f).toInt())
+            .setLogBtnWidth(width * 2 / 3)
             .setLogBtnMarginLeftAndRight(0)
             .setLogBtnHeight(buttonHeight)
             .setLogBtnOffsetY((buttonY - SDK_BODY_TOP_DP).coerceAtLeast(0))
@@ -94,8 +95,8 @@ object OnekeyAuthUi {
             .setCheckboxHidden(false)
             .setCheckedImgPath("onekey_checkbox_checked")
             .setUncheckedImgPath("onekey_checkbox_unchecked")
-            .setCheckBoxWidth(18)
-            .setCheckBoxHeight(18)
+            .setCheckBoxWidth(20)
+            .setCheckBoxHeight(20)
             .setCheckBoxMarginTop(0)
             .setAppPrivacyColor(Color.rgb(102, 102, 102), Color.BLUE)
             .setPrivacyTextSizeDp(privacySize)
@@ -193,8 +194,12 @@ object OnekeyAuthUi {
         val density = root.resources.displayMetrics.density
         fun dp(value: Int) = (value * density + 0.5f).toInt()
 
+        switch.setTypeface(switch.typeface, Typeface.BOLD)
         switch.setPadding(switch.paddingLeft, dp(5), switch.paddingRight, dp(5))
         row.minimumHeight = dp(28)
+        // 单行 11dp 协议可能比图标矮；先为图标留足高度，避免居中时向上移出协议行。
+        protocol.minimumHeight = maxOf(protocol.minimumHeight, dp(20))
+        protocol.gravity = (protocol.gravity and Gravity.VERTICAL_GRAVITY_MASK.inv()) or Gravity.CENTER_VERTICAL
 
         fun positionInRow(view: View): Pair<Float, Float> {
             var current = view
@@ -217,9 +222,11 @@ object OnekeyAuthUi {
                 protocol.setPadding(protocol.paddingLeft + requiredPadding,
                     protocol.paddingTop, protocol.paddingRight, protocol.paddingBottom)
             }
-            val checkboxCenter = checkboxPosition.second + checkbox.height / 2f
             val textCenter = protocolPosition.second + protocol.height / 2f
-            checkboxBranch.translationY += textCenter - checkboxCenter
+            val checkboxTop = (textCenter - checkbox.height / 2f)
+                .coerceIn(0f, (row.height - checkbox.height).coerceAtLeast(0).toFloat())
+            // 移动外层容器，并限制在协议行内；负位移会被父容器默认裁切。
+            checkboxBranch.translationY += checkboxTop - checkboxPosition.second
             val updatedPosition = positionInRow(checkbox)
             val bounds = Rect(
                 (updatedPosition.first - dp(6)).roundToInt(),
@@ -258,6 +265,7 @@ object OnekeyAuthUi {
             centerOtherLogin()
         }
         row.addOnLayoutChangeListener(layoutListener)
+        protocol.addOnLayoutChangeListener(layoutListener)
         switch.addOnLayoutChangeListener(layoutListener)
         loginButton?.addOnLayoutChangeListener(layoutListener)
         root.addOnLayoutChangeListener(layoutListener)

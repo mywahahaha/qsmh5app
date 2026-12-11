@@ -19,6 +19,7 @@ import android.widget.RelativeLayout
 import android.widget.TextView
 import com.qishimeng.game.R
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -60,8 +61,11 @@ class OnekeyAuthLayoutTest {
             assertEquals(image.height, header.height)
         }
         assertEquals(Color.rgb(197, 45, 40), (header.background as GradientDrawable).color!!.defaultColor)
-        assertEquals(dp(14).toFloat(), (header.background as GradientDrawable).cornerRadius)
-        assertTrue("头部图片应随背景一起裁切到与弹窗相同的圆角", header.clipToOutline)
+        val radius = 14 * density
+        assertArrayEquals("头部背景仅保留两个上圆角，两个下角应为直角",
+            floatArrayOf(radius, radius, radius, radius, 0f, 0f, 0f, 0f),
+            (header.background as GradientDrawable).cornerRadii, 0.01f)
+        assertTrue("头部图片应启用轮廓裁切以保留上圆角", header.clipToOutline)
     }
 
     @Test fun closeButtonHitAreaContainsOnlyIconAndItsPadding() {

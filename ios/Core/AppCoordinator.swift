@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 
 @MainActor protocol AuthGateway: AnyObject {
     var available: Bool { get }
@@ -31,6 +32,16 @@ struct BridgeContext {
     let isCurrent: @MainActor () -> Bool
 }
 
+enum AppSchemeQuery {
+    static func validated(_ value: Any?) -> String? {
+        guard let value = value as? String, !value.isEmpty, value.utf8.count <= 128,
+              value.range(of: "^[A-Za-z][A-Za-z0-9+.-]*\\z", options: .regularExpression) != nil else { return nil }
+        let scheme = value.lowercased()
+        guard scheme != "http", scheme != "https" else { return nil }
+        return scheme
+    }
+}
+
 @MainActor final class AppCoordinator {
     typealias Reply = @MainActor (BridgeResult) async -> Void
     enum Phase { case initializing, privacy, updating, authenticating, login, game, revoked, closed, failed }
@@ -49,6 +60,9 @@ struct BridgeContext {
     private let stageScreenMode: (@MainActor (ScreenMode) -> Void)?
     private let applyStagedScreenMode: (@MainActor () -> Void)?
     private let waitForScreenMode: @MainActor (ScreenMode?) async -> Bool
+    private let imageSaver: ImageSaver
+    private let querySchemes: Set<String>
+    private let canOpenScheme: @MainActor (URL) -> Bool
     var onView: ((ViewEvent) -> Void)?
     var confirmRevocation: (@MainActor () async -> Bool)?
     private(set) var epoch: UInt64 = 0
@@ -97,6 +111,9 @@ struct BridgeContext {
          stageScreenMode: (@MainActor (ScreenMode) -> Void)? = nil,
          applyStagedScreenMode: (@MainActor () -> Void)? = nil,
          waitForScreenMode: @escaping @MainActor (ScreenMode?) async -> Bool = { _ in true },
+         imageSaver: ImageSaver? = nil,
+         querySchemes: [String]? = nil,
+         canOpenScheme: @escaping @MainActor (URL) -> Bool = { UIApplication.shared.canOpenURL($0) },
          initializationPause: @escaping @MainActor (TimeInterval) async throws -> Void = { seconds in
              try await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
          }, clearWebData: @escaping @MainActor () async -> Void = {}) {
@@ -107,6 +124,9 @@ struct BridgeContext {
         self.changeScreenMode = changeScreenMode
         self.stageScreenMode = stageScreenMode; self.applyStagedScreenMode = applyStagedScreenMode
         self.waitForScreenMode = waitForScreenMode
+        self.imageSaver = imageSaver ?? PhotoLibraryImageSaver()
+        self.querySchemes = Set((querySchemes ?? (Bundle.main.object(forInfoDictionaryKey: "LSApplicationQueriesSchemes") as? [String] ?? [])).map { $0.lowercased() })
+        self.canOpenScheme = canOpenScheme
         self.initializationPause = initializationPause
     }
     var headers: [String: String] {
@@ -427,9 +447,16 @@ struct BridgeContext {
     func handle(method: String, args: Any, context: BridgeContext, reply: @escaping Reply) async {
         guard context.epoch == epoch, context.isCurrent(), !stored.cleanupPending, !revocationActive else { return }
         let object = args as? [String: Any]
-        let falseMethods: Set<String> = ["notifyLoginSuccess", "logout", "changeGameUrl", "changeScreenmode", "saveLocalStorage", "revokePrivacyPolicy", "setFloatingBall"]
-        func bad() -> BridgeResult { .failure(1001, "参数或当前页面状态无效", data: method == "getLocalStorage" ? "" : (falseMethods.contains(method) ? false : NSNull())) }
-        if method != "saveLocalStorage", method != "changeScreenmode", method != "closeWelfarepage", object == nil { await reply(bad()); return }
+        let falseMethods: Set<String> = ["notifyLoginSuccess", "logout", "changeGameUrl", "changeScreenmode", "saveLocalStorage", "revokePrivacyPolicy", "setFloatingBall", "isAppInstalled"]
+        func bad() -> BridgeResult {
+            let data: Any
+            if method == "isAppInstalled" { data = 0 }
+            else if ["getLocalStorage", "saveImgBase64"].contains(method) { data = "" }
+            else if falseMethods.contains(method) { data = false }
+            else { data = NSNull() }
+            return .failure(1001, "参数或当前页面状态无效", data: data)
+        }
+        if method != "saveLocalStorage", method != "changeScreenmode", method != "closeWelfarepage", method != "saveImgBase64", object == nil { await reply(bad()); return }
         do {
             switch method {
             case "getGameInfo":
@@ -441,6 +468,29 @@ struct BridgeContext {
                       let entryMode = welfareEntryMode else { await reply(bad()); return }
                 await reply(.ok(["entryMode": entryMode.rawValue, "currentMode": screenMode.rawValue]))
             case "getAccountToken": await reply(.ok(["accountToken": stored.consent == .agreed ? token : ""]))
+            case "isAppInstalled":
+                guard let scheme = AppSchemeQuery.validated(object?["scheme"]),
+                      let url = URL(string: "\(scheme)://") else {
+                    await reply(.failure(1001, "scheme 参数无效", data: 0)); return
+                }
+                guard querySchemes.contains(scheme) else {
+                    await reply(.failure(1001, "scheme 未配置为可查询", data: 0)); return
+                }
+                await reply(.ok(canOpenScheme(url) ? 1 : 0))
+            case "saveImgBase64":
+                guard let base64 = args as? String, !base64.isEmpty else { await reply(bad()); return }
+                do {
+                    try await imageSaver.save(base64: base64) { context.epoch == self.epoch && context.isCurrent() }
+                    guard context.epoch == epoch, context.isCurrent() else { return }
+                    await reply(.ok(base64))
+                } catch ImageSaveError.invalidInput {
+                    await reply(.failure(1001, "图片数据无效或超出大小限制", data: ""))
+                } catch is CancellationError {
+                    return
+                } catch {
+                    guard context.epoch == epoch, context.isCurrent() else { return }
+                    await reply(.failure(9999, error.localizedDescription, data: ""))
+                }
             case "agreePrivacyPolicy":
                 guard phase == .privacy, context.instance == "web_agreement" else { await reply(bad()); return }
                 try agree(); let stamp = epoch; await reply(.ok())

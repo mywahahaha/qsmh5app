@@ -12,7 +12,7 @@ function bridge(platform) {
   const source = platform === 'ios'
     ? fs.readFileSync(path.join(__dirname, '../Resources/bridge.js'), 'utf8').replace('__QSM_DOCUMENT_ID__', 'document')
     : fs.readFileSync(path.join(__dirname, '../../android/app/src/main/java/com/qishimeng/game/bridge/BridgeScript.kt'), 'utf8').split('"""')[1];
-  vm.runInNewContext(source, {window, Event: function(type) {this.type = type;}});
+  vm.runInNewContext(source, {window, Blob, Event: function(type) {this.type = type;}});
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../../示例/qsm-jsbridge.js'), 'utf8'), {window, URL, Promise});
   return {window, requests, events, reply(id, result) {
     if (platform === 'ios') window.__QSMH5APP_CALLBACK__('document', id, result);

@@ -215,10 +215,12 @@ private final class WeakMessageHandler: NSObject, WKScriptMessageHandler {
               coordinator.policy.accepts(source: source, trusted: trustedURL, isMainFrame: true),
               let currentURL = webView.url, Origin(currentURL) == Origin(trustedURL),
               let string = message.body as? String, let data = string.data(using: .utf8),
-              data.count <= 262144, let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              data.count <= 32 * 1024 * 1024, let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               object["documentID"] as? String == documentID,
               let id = object["id"] as? String, !id.isEmpty, id.count <= 64,
-              let method = object["method"] as? String, !seenIDs.contains(id), seenIDs.count < 10000 else { return }
+              let method = object["method"] as? String,
+              (method == "saveImgBase64" || data.count <= 262144),
+              !seenIDs.contains(id), seenIDs.count < 10000 else { return }
         let security = message.frameInfo.securityOrigin
         guard security.protocol.lowercased() == Origin(trustedURL)?.scheme,
               security.host.lowercased() == Origin(trustedURL)?.host,

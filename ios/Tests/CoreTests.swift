@@ -60,9 +60,75 @@ struct CapturingTransport: HTTPTransport {
     func send(_ request: URLRequest) async throws -> (Data, Int) { try handler(request) }
 }
 
+@MainActor final class StubImageSaver: ImageSaver {
+    var inputs: [String] = []
+    var error: Error?
+    func save(base64: String, isCurrent: @escaping @MainActor () -> Bool) async throws {
+        inputs.append(base64)
+        if let error { throw error }
+    }
+}
+
 @MainActor final class CoreTests: XCTestCase {
     let policy = URLPolicy(localOrigin: nil)
     let identity = GameIdentity(gameID: 29, version: "1.0.1", packageCode: "")
+    func testAppSchemeQueryValidationAndBridgeResults() async {
+        var queried: [String] = []
+        let sut = AppCoordinator(identity: identity, policy: policy, backend: StubBackend(fixture()),
+                                 repository: MemoryRepository(), vault: MemoryVault(), gateway: UnavailableAuthGateway(),
+                                 querySchemes: ["exampleapp", "otherapp"], canOpenScheme: { url in
+                                     queried.append(url.absoluteString)
+                                     return url.scheme == "exampleapp"
+                                 })
+        await sut.start()
+        for page in ["web_agreement", "web_login", "web_game", "web_welfare"] {
+            let result = await call(sut, "isAppInstalled", ["scheme": "ExampleApp"], page: page)
+            XCTAssertEqual(result?.code, 0); XCTAssertEqual(result?.data as? Int, 1)
+        }
+        let unavailable = await call(sut, "isAppInstalled", ["scheme": "otherapp"])
+        XCTAssertEqual(unavailable?.code, 0); XCTAssertEqual(unavailable?.data as? Int, 0)
+        XCTAssertEqual(queried, Array(repeating: "exampleapp://", count: 4) + ["otherapp://"])
+        for invalid: Any in [[:], ["packageName": "com.example.app"], ["scheme": ""], ["scheme": "x://"],
+                             ["scheme": "http"], ["scheme": "https"], ["scheme": "otherapp\n"],
+                             ["scheme": "1app"], ["scheme": "exampleapp/path"], ["scheme": 1], 42] {
+            let result = await call(sut, "isAppInstalled", invalid)
+            XCTAssertEqual(result?.code, 1001); XCTAssertEqual(result?.data as? Int, 0)
+        }
+        let notConfigured = await call(sut, "isAppInstalled", ["scheme": "unknown"])
+        XCTAssertEqual(notConfigured?.code, 1001); XCTAssertEqual(notConfigured?.data as? Int, 0)
+        XCTAssertEqual(queried.count, 5)
+    }
+    func testImageDecoderAcceptsBase64AndDataURLAndRejectsInvalidImages() throws {
+        let png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/aWQAAAAASUVORK5CYII="
+        let data = try ImageDataDecoder.decode(png)
+        XCTAssertEqual(try ImageDataDecoder.decode("data:image/png;base64,\n" + png), data)
+        for invalid in ["", "!!!", "YWJj", "data:text/plain;base64," + png, "data:image/png," + png] {
+            XCTAssertThrowsError(try ImageDataDecoder.decode(invalid))
+        }
+    }
+    func testSaveImageBridgeReturnsOriginalAndMapsErrorsForEveryPage() async {
+        let saver = StubImageSaver()
+        let sut = AppCoordinator(identity: identity, policy: policy, backend: StubBackend(fixture()),
+                                 repository: MemoryRepository(), vault: MemoryVault(), gateway: UnavailableAuthGateway(), imageSaver: saver)
+        await sut.start()
+        let original = "data:image/png;base64,abc\n"
+        for page in ["web_agreement", "web_login", "web_game", "web_welfare"] {
+            let result = await call(sut, "saveImgBase64", original, page: page)
+            XCTAssertEqual(result?.code, 0); XCTAssertEqual(result?.data as? String, original)
+        }
+        XCTAssertEqual(saver.inputs, Array(repeating: original, count: 4))
+        let invalidType = await call(sut, "saveImgBase64", 123)
+        XCTAssertEqual(invalidType?.code, 1001); XCTAssertEqual(invalidType?.data as? String, "")
+        saver.error = ImageSaveError.invalidInput
+        let invalid = await call(sut, "saveImgBase64", "invalid")
+        XCTAssertEqual(invalid?.code, 1001); XCTAssertEqual(invalid?.data as? String, "")
+        saver.error = ImageSaveError.permissionDenied
+        let denied = await call(sut, "saveImgBase64", original)
+        XCTAssertEqual(denied?.code, 9999); XCTAssertEqual(denied?.data as? String, "")
+        saver.error = ImageSaveError.writeFailed
+        let failed = await call(sut, "saveImgBase64", original)
+        XCTAssertEqual(failed?.code, 9999); XCTAssertEqual(failed?.data as? String, "")
+    }
     func testIOS14BridgeCallbackSerializesUntrustedTextAsData() throws {
         let hostile = "\");globalThis.injected=true;//\u{2028}中文\u{2029}"
         let script = try XCTUnwrap(BridgeCallbackScript.make(documentID: "document", id: "42",

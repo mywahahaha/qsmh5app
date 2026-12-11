@@ -9,7 +9,7 @@ function make() {
   const window = {webkit: {messageHandlers: {qsm: {postMessage(payload) { requests.push(JSON.parse(payload)); }}}},
     addEventListener(name, callback) {listeners[name] = callback;}, dispatchEvent() {}};
   const source = fs.readFileSync(path.join(__dirname, '../Resources/bridge.js'), 'utf8').replace('__QSM_DOCUMENT_ID__', 'document-one');
-  vm.runInNewContext(source, {window, Event: function () {}});
+  vm.runInNewContext(source, {window, Blob, Event: function () {}});
   return {window, requests, listeners};
 }
 
@@ -23,6 +23,26 @@ test('注册屏幕方向切换方法并原样发送参数', () => {
   const {window, requests} = make();
   window.QSMH5APP.changeScreenmode({mode: 'horizontal'}, () => {});
   assert.deepEqual(requests[0], {documentID: 'document-one', id: '1', method: 'changeScreenmode', args: {mode: 'horizontal'}});
+});
+test('应用查询透传 scheme 并返回系统状态', () => {
+  const {window, requests} = make(); let result;
+  window.QSMH5APP.isAppInstalled({scheme: 'exampleapp'}, r => {result = r;});
+  assert.deepEqual(requests[0].args, {scheme: 'exampleapp'});
+  window.__QSMH5APP_CALLBACK__('document-one', '1', {code: 0, msg: 'ok', data: 0});
+  assert.equal(result.data, 0);
+});
+test('保存图片原样传递字符串，成功返回原字符串', () => {
+  const {window, requests} = make();
+  const input = 'data:image/png;base64,YWJj\n'; let result;
+  window.QSMH5APP.saveImgBase64(input, r => {result = r;});
+  assert.equal(requests[0].args, input);
+  window.__QSMH5APP_CALLBACK__('document-one', '1', {code: 0, msg: 'ok', data: input});
+  assert.equal(result.data, input);
+});
+test('超大图片立即回调参数错误', () => {
+  const {window, requests} = make(); let result;
+  window.QSMH5APP.saveImgBase64('A'.repeat(24 * 1024 * 1024 + 1), r => {result = r;});
+  assert.equal(result.code, 1001); assert.equal(result.data, ''); assert.equal(requests.length, 0);
 });
 test('关闭大厅接口保留 mode 参数', () => {
   const {window, requests} = make();

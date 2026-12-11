@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		AABBCCDD0000000000000001 /* PhotoLibraryImageSaver.swift in Sources */ = {isa = PBXBuildFile; fileRef = AABBCCDD0000000000000002 /* PhotoLibraryImageSaver.swift */; };
 		02A464239D28F853515944A8 /* BootstrapUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 223D91279A70E1C19A44D1B4 /* BootstrapUITests.swift */; };
 		087CF2058FF2F2D7A3602A83 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8E73CBCBDBCD75B1696AD0D6 /* AppDelegate.swift */; };
 		0C8B1A8E90C7416EED1DD1D8 /* ChannelCodeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20A07ED695139528ADC7FD65 /* ChannelCodeTests.swift */; };
@@ -68,6 +69,7 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		AABBCCDD0000000000000002 /* PhotoLibraryImageSaver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoLibraryImageSaver.swift; sourceTree = "<group>"; };
 		038B868369A748475A95E11D /* AliyunAuthGateway.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AliyunAuthGateway.swift; sourceTree = "<group>"; };
 		06BF862B8B04FF9D95D22218 /* ChannelCodeReader.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ChannelCodeReader.swift; sourceTree = "<group>"; };
 		07B1962409A5996358A4A213 /* RootViewController.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = RootViewController.swift; sourceTree = "<group>"; };
@@ -150,6 +152,7 @@
 			children = (
 				B5B6A45FC8E0B97E1ABFFCC5 /* APIClient.swift */,
 				19002308C6CEC7BC86E00B2B /* AppCoordinator.swift */,
+				AABBCCDD0000000000000002 /* PhotoLibraryImageSaver.swift */,
 				06BF862B8B04FF9D95D22218 /* ChannelCodeReader.swift */,
 				60D2A755252C18CA3A9C4368 /* FloatingBall.swift */,
 				301B78D7BCEBB18F954AF17F /* FloatingBallHeartbeat.swift */,
@@ -437,6 +440,7 @@
 				2A163C5C611FBBA9652C0480 /* RuntimeConfiguration.swift in Sources */,
 				6F6A5AD1D5AC2AFF2689090A /* APIClient.swift in Sources */,
 				B454FA84ACBF33BC326EE53F /* AppCoordinator.swift in Sources */,
+				AABBCCDD0000000000000001 /* PhotoLibraryImageSaver.swift in Sources */,
 				CD5694211ECE9D3FF4422FF2 /* ChannelCodeReader.swift in Sources */,
 				6E82034A3ED8FC59AC2E3877 /* FloatingBall.swift in Sources */,
 				3D1B9A60BC80B16628EF9615 /* FloatingBallHeartbeat.swift in Sources */,

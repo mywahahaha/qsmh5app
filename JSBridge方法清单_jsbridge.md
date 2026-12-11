@@ -72,9 +72,9 @@ QSMH5APP.getAccountToken({}, function (result) {
 | `saveGameRole` | H5 → 原生 | 游戏角色 | 按游戏 ID 全量替换角色信息 |
 | `getGameRole` | H5 → 原生 | 游戏角色 | 按游戏 ID 获取本地角色信息 |
 | `saveLocalStorage` | H5 → 原生 | 本地存储 | 以键值对象或键值对象数组保存数据，同名 key 覆盖 |
-| `saveImgBase64` | H5 → 原生 | 相册（Android） | 保存 Base64 图片至系统相册，data 为数字 1 或 0 |
+| `saveImgBase64` | H5 → 原生 | 相册 | 保存 Base64 图片至系统相册；Android 的 data 为数字，iOS 成功时为原始字符串 |
 | `getLocalStorage` | H5 → 原生 | 本地存储 | 按 key 读取字符串，不存在时为空字符串 |
-| `isAppInstalled` | H5 → 原生 | 第三方应用 | 按包名异步检测应用是否安装 |
+| `isAppInstalled` | H5 → 原生 | 第三方应用 | Android 按包名查询安装状态；iOS 按 URL Scheme 查询是否可用 |
 | `openApp` | H5 → 原生 | 第三方应用 | 按包名打开应用的系统启动入口 |
 | `setFloatingBall` | H5 → 原生 | 悬浮球 | 设置悬浮球状态（样式与显隐） |
 | `openMiniWindow` | H5 → 原生 | 小窗口 | 打开指定 H5 页面窗口（按实例名） |
@@ -435,9 +435,9 @@ QSMH5APP.getLocalStorage({ key: "missing" }, function (result) {
 });
 ```
 
-### 3.8 第三方应用（Android）
+### 3.8 第三方应用
 
-这两个接口仅适用于已注入 `QSMH5APP` 的安卓 SDK WebView，纯浏览器页面不能检测手机应用。安装状态限定当前用户/资料空间；不是其他用户或工作资料空间的全设备扫描。
+以下 Android 接口适用于已注入 `QSMH5APP` 的安卓 SDK WebView，纯浏览器页面不能检测手机应用。安装状态限定当前用户/资料空间；不是其他用户或工作资料空间的全设备扫描。iOS 的检测参数和系统限制见本节末尾。
 
 #### `isAppInstalled`
 
@@ -482,30 +482,42 @@ document.getElementById("open-game").addEventListener("click", function () {
 - 仅在业务需要时查询指定包，按分发平台政策最小化查询范围，并在隐私政策中披露用途，不进行全量应用枚举。
 - 示例脚本另提供 `GameBridge.isAppInstalled(packageName)`、`GameBridge.openApp(packageName)`，Promise 成功直接得到布尔值，非零 `code` 则 reject。完整按钮示例见 `示例/vue2-jsbridge-demo.html`。
 
-### 3.9 保存 Base64 图片（Android）
+#### iOS 按 URL Scheme 查询
+
+`QSMH5APP.isAppInstalled({scheme: "目标scheme"}, callback)` 使用 `UIApplication.canOpenURL` 查询，不接受 Android 包名或完整 URL。`scheme` 只传协议名，例如 `exampleapp`，不带 `://`；必须以英文字母开头，之后仅允许英文字母、数字、`+`、`-`、`.`，不接受 `http` / `https`。
+
+```js
+QSMH5APP.isAppInstalled({scheme: "exampleapp"}, function (result) {
+  if (result.code !== 0) console.error(result.msg);
+  else console.log(result.data); // 1：系统可以处理该 Scheme；0：系统不能处理
+});
+```
+
+`{code:0,msg:"ok",data:1}` 表示系统可以处理该 Scheme，`data:0` 表示不能处理；这不能证明一定是指定 App（多个 App 可能注册同一 Scheme）。参数无效或 Scheme 未在 iOS 包中声明时返回 `{code:1001,data:0}`；H5 必须先判断 `code`。在 `ios/Config/Info.plist` 与 `ios/Config/Info-Local.plist` 的 `LSApplicationQueriesSchemes` 中添加目标 App 官方提供的 Scheme 并重新构建；目前清单为空，需按实际目标配置。H5 不可动态扩大清单；iOS 15 及以上系统对清单数量有上限。示例包装可用 `GameBridge.isAppAvailableByScheme(scheme)`，成功 resolve 数字 1 或 0，失败 reject。`openApp` 在 iOS 仍未实现。
+
+### 3.9 保存 Base64 图片
 
 #### `saveImgBase64`
 
 - 调用：`QSMH5APP.saveImgBase64(base64, callback)`。参数直接传字符串。
 - 支持纯 Base64 和 `data:image/png;base64,...` 形式的图片 Data URL；忽略 Base64 中的空白和换行。
-- 支持 PNG、JPEG、WebP、GIF、BMP，以实际图片内容识别类型并保留原始文件。Base64 输入不超过 24 MiB，图片不超过 1600 万像素。
-- 保存位置为系统公共相册 `Pictures/QSMH5App`，每次保存使用独立文件名。
-- 沿用统一 `Result`：保存成功为 `{code: 0, msg: "ok", data: 1}`；参数错误为 `{code: 1001, msg: "具体原因", data: 0}`；权限拒绝、写入失败等为 `{code: 9999, msg: "具体原因", data: 0}`。
-- `data` 是数字，只有实际写入并发布到相册后返回 `1`。请求异步执行，每个请求只交付一次结果。
+- 图片输入不超过 24 MiB，图片不超过 1600 万像素，均根据实际图片数据校验。iOS 使用系统 ImageIO 解码并向照片图库提交原始数据，最终支持的格式取决于系统照片图库。
+- Android 支持 PNG、JPEG、WebP、GIF、BMP，保存位置为系统公共相册 `Pictures/QSMH5App`，每次保存使用独立文件名。
+- 均使用异步 `Result` 回调，实际保存成功后才返回 `code:0`。Android 成功 `data:1`、失败 `data:0`；iOS 成功 `data` 为传入的原始 Base64 字符串（含原始 Data URL 前缀和空白），失败为 `""`。参数错误 `code:1001`，权限拒绝或写入失败 `code:9999`。
 - Android 6–9 首次保存时按需申请存储写入权限；Android 10 及以上无需申请相册读取或存储写入权限。
-- 当前仅 Android 实现；iOS 尚未实现，不应直接调用。
+- iOS 首次保存时按需申请仅添加照片权限；仅受控页面主 frame 可调用，外部临时弹窗和子 frame 不注入 Bridge。页面失效后不交付迟到回调；提交给系统的相册写入可能仍会完成。
 
 ```js
 QSMH5APP.saveImgBase64(base64String, function (result) {
-  if (result.code === 0 && result.data === 1) {
+  if (result.code === 0) {
     console.log('已保存到相册');
   } else {
-    console.log('保存失败：' + result.msg); // result.data === 0
+    console.log('保存失败：' + result.msg);
   }
 });
 ```
 
-使用 `示例/qsm-jsbridge.js` 时也可以调用 `GameBridge.saveImgBase64(base64String)`：Promise 成功 resolve 数字 `1`，失败 reject，错误对象带 `code`。
+使用 `示例/qsm-jsbridge.js` 时也可以调用 `GameBridge.saveImgBase64(base64String)`：Promise 成功时 Android resolve 数字 `1`，iOS resolve 原始字符串；失败 reject，错误对象带 `code`。
 
 ## 4. H5 屏幕适配
 
@@ -652,8 +664,9 @@ else window.addEventListener('QSMH5APPReady', initializeH5Bridge, {once: true});
 | `changeScreenmode` | 已实现横竖屏强制切换和幂等成功返回 | 已实现横竖屏强制切换和幂等成功返回 | 参数只接受 `horizontal` / `vertical` |
 | `setFloatingBall` | 已实现，福利置顶临时隐藏 | 已实现，同显隐/激活及恢复规则 | 调用通用；传布尔 `show/active`，缺初始化配置时 `code=0,data=false` |
 | `saveGameRole` / `getGameRole` | 已实现 | 尚未实现，返回非零错误 | 当前按 `deviceType` 隐藏 iOS 相关入口或提供 H5 自身降级 |
-| `saveImgBase64` | 接收 Base64 字符串，Result.data 为数字 1 或 0 | 尚未实现 | 当前仅 Android 使用 |
-| `isAppInstalled` / `openApp` | 接受安卓包名，受系统可见性限制 | 尚未实现，返回非零错误 | 当前仅 Android 使用；不能把安卓包名直接用于 iOS |
+| `saveImgBase64` | 接收 Base64 字符串，Result.data 为数字 1 或 0 | 接收 Base64 字符串，成功 data 为原始字符串，失败为空字符串 | 统一依据 code 判断结果，不假设两端 data 类型相同 |
+| `isAppInstalled` | 接受安卓包名，返回布尔 data，受系统可见性限制 | 接受已配置的 URL Scheme，返回数字 data：1 可处理、0 不可处理 | 两端传不同参数，先检查 code；iOS 不以包名查询 |
+| `openApp` | 接受安卓包名，受系统可见性限制 | 尚未实现，返回非零错误 | 当前仅 Android 使用 |
 | `revokePrivacyPolicy` | 当前注入器没有此方法 | 已实现原生确认和清理 | iOS 专属；先判断方法存在再调用 |
 | `getWelfareInfo` | 已实现 | 已实现 | 当前有效大厅文档读取本轮入场方向 |
 | `on` / `off` | 空实现 | 不提供 | 两端通过标准 viewport 变化适配方向 |

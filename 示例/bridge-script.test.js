@@ -74,3 +74,13 @@ test('关闭大厅专用接口沿用统一异步调用协议', () => {
     { id: '3', method: 'closeWelfarepage', args: { mode: 'vertical', loadPendingGameUrl: true } }
   ]);
 });
+
+test('保存图片保留字符串参数和统一结果，回调最多一次', () => {
+  const { window, requests } = injectedBridge();
+  const replies = [];
+  window.QSMH5APP.saveImgBase64('data:image/png;base64,YWJj', r => replies.push(r));
+  assert.deepEqual(requests[0], { id: '1', method: 'saveImgBase64', args: 'data:image/png;base64,YWJj' });
+  window.__QSMH5APP_CALLBACK__('1', { code: 0, msg: 'ok', data: 1 });
+  window.__QSMH5APP_CALLBACK__('1', { code: 9999, msg: '保存失败', data: 0 });
+  assert.deepEqual(replies, [{ code: 0, msg: 'ok', data: 1 }]);
+});

@@ -3,10 +3,13 @@ package com.qishimeng.game.auth
 import android.app.Activity
 import android.content.pm.ActivityInfo
 import android.graphics.Color
+import android.graphics.Outline
 import android.graphics.Rect
+import android.graphics.Typeface
 import android.view.Gravity
 import android.view.TouchDelegate
 import android.view.View
+import android.view.ViewOutlineProvider
 import android.view.ViewTreeObserver
 import android.widget.CheckBox
 import android.widget.FrameLayout
@@ -40,7 +43,7 @@ object OnekeyAuthUi {
         val contentHeight = (height - 38).coerceAtLeast(1)
         val compact = height < 220
         val scale = ((height - SDK_BODY_TOP_DP) / 130f).coerceIn(0.4f, 1f)
-        val numberY = if (compact) SDK_BODY_TOP_DP else 38 + (contentHeight * 0.08f).toInt()
+        val numberY = if (compact) SDK_BODY_TOP_DP else 38 + (contentHeight * 0.15f).toInt()
         val numberSize = if (compact) (20 * scale).toInt().coerceAtLeast(10) else (height * 0.10f).toInt().coerceIn(20, 30)
         val sloganSize = 12
         val switchSize = 14
@@ -48,8 +51,9 @@ object OnekeyAuthUi {
         // SDK TextView 含系统字体上下留白，基线间距不能只按字号计算。
         val sloganY = numberY + ceil(numberSize * 1.4f).toInt() + if (compact) 0 else 4
         val buttonY = if (compact) sloganY + ceil(sloganSize * 1.5f).toInt() + 3
-            else maxOf(sloganY + 20, 38 + (contentHeight * 0.39f).toInt())
+            else maxOf(sloganY + 20, 38 + (contentHeight * 0.45f).toInt())
         val buttonHeight = if (compact) (26 * scale).toInt().coerceAtLeast(16) else (height * 0.13f).toInt().coerceIn(30, 44)
+        // SDK 初始位置；完成布局后在登录按钮与协议区域之间居中。
         val switchY = buttonY + buttonHeight + if (compact) 8 else 17
 
         val builder = AuthUIConfig.Builder()
@@ -79,7 +83,7 @@ object OnekeyAuthUi {
             .setLogBtnTextSizeDp(if (compact) (14 * scale).toInt().coerceAtLeast(9) else 16)
             .setLogBtnBackgroundPath("onekey_login_button")
             .setLogBtnLayoutGravity(Gravity.CENTER_HORIZONTAL)
-            .setLogBtnWidth((width * 0.82f).toInt())
+            .setLogBtnWidth(width * 2 / 3)
             .setLogBtnMarginLeftAndRight(0)
             .setLogBtnHeight(buttonHeight)
             .setLogBtnOffsetY((buttonY - SDK_BODY_TOP_DP).coerceAtLeast(0))
@@ -93,8 +97,8 @@ object OnekeyAuthUi {
             .setCheckboxHidden(false)
             .setCheckedImgPath("onekey_checkbox_checked")
             .setUncheckedImgPath("onekey_checkbox_unchecked")
-            .setCheckBoxWidth(18)
-            .setCheckBoxHeight(18)
+            .setCheckBoxWidth(20)
+            .setCheckBoxHeight(20)
             .setCheckBoxMarginTop(0)
             .setAppPrivacyColor(Color.rgb(102, 102, 102), Color.BLUE)
             .setPrivacyTextSizeDp(privacySize)
@@ -143,6 +147,13 @@ object OnekeyAuthUi {
                 override fun onViewCreated(view: View) {
                     headerView = WeakReference(view)
                     privacyPrompt = null
+                    view.findViewById<View>(R.id.onekey_header).outlineProvider = object : ViewOutlineProvider() {
+                        override fun getOutline(view: View, outline: Outline) {
+                            val radius = 14 * view.resources.displayMetrics.density
+                            // 下圆角延伸到图片区域外，兼容旧版 Android 仅支持圆角矩形轮廓裁切。
+                            outline.setRoundRect(0, 0, view.width, view.height + ceil(radius).toInt(), radius)
+                        }
+                    }
                     view.findViewById<View>(R.id.onekey_close).setOnClickListener { onClose() }
                     val observer = view.viewTreeObserver
                     observer.addOnGlobalLayoutListener(object : ViewTreeObserver.OnGlobalLayoutListener {
@@ -161,6 +172,13 @@ object OnekeyAuthUi {
         val switchId = sdkId("authsdk_switch_view")
         val checkboxId = sdkId("pns_protocol_checkbox")
         val protocolId = sdkId("pns_protocol_textview")
+        val loginId = sdkId("authsdk_login_view")
+        val loginView = loginId.takeIf { it != 0 }?.let { root.findViewById<View>(it) }
+        // SDK 的登录文字可能位于可点击按钮容器内，以完整按钮作为上边界。
+        val loginButton = loginView?.let { view ->
+            generateSequence(view) { it.parent as? View }.takeWhile { it !== root }
+                .firstOrNull { it.hasOnClickListeners() } ?: view
+        }
         fun descendants(view: View): Sequence<View> = sequence {
             yield(view)
             if (view is android.view.ViewGroup) {
@@ -185,8 +203,12 @@ object OnekeyAuthUi {
         val density = root.resources.displayMetrics.density
         fun dp(value: Int) = (value * density + 0.5f).toInt()
 
+        switch.setTypeface(switch.typeface, Typeface.BOLD)
         switch.setPadding(switch.paddingLeft, dp(5), switch.paddingRight, dp(5))
         row.minimumHeight = dp(28)
+        // 单行 11dp 协议可能比图标矮；先为图标留足高度，避免居中时向上移出协议行。
+        protocol.minimumHeight = maxOf(protocol.minimumHeight, dp(20))
+        protocol.gravity = (protocol.gravity and Gravity.VERTICAL_GRAVITY_MASK.inv()) or Gravity.CENTER_VERTICAL
 
         fun positionInRow(view: View): Pair<Float, Float> {
             var current = view
@@ -199,6 +221,16 @@ object OnekeyAuthUi {
             }
             return x to y
         }
+        fun leftInRoot(view: View): Float {
+            var current = view
+            var left = 0f
+            while (current !== root) {
+                left += current.left + current.translationX
+                current = current.parent as View
+                left -= current.scrollX
+            }
+            return left
+        }
         fun alignProtocol() {
             if (row.width == 0 || protocol.width == 0) return
             val checkboxPosition = positionInRow(checkbox)
@@ -209,9 +241,16 @@ object OnekeyAuthUi {
                 protocol.setPadding(protocol.paddingLeft + requiredPadding,
                     protocol.paddingTop, protocol.paddingRight, protocol.paddingBottom)
             }
-            val checkboxCenter = checkboxPosition.second + checkbox.height / 2f
+            loginButton?.takeIf { it.width > 0 }?.let { button ->
+                // 以完整按钮左缘对齐协议文字起点，复选框随协议行平移；不累计位移。
+                val protocolTextLeft = leftInRoot(protocol) + protocol.compoundPaddingLeft
+                row.translationX += leftInRoot(button) - protocolTextLeft
+            }
             val textCenter = protocolPosition.second + protocol.height / 2f
-            checkboxBranch.translationY += textCenter - checkboxCenter
+            val checkboxTop = (textCenter - checkbox.height / 2f)
+                .coerceIn(0f, (row.height - checkbox.height).coerceAtLeast(0).toFloat())
+            // 移动外层容器，并限制在协议行内；负位移会被父容器默认裁切。
+            checkboxBranch.translationY += checkboxTop - checkboxPosition.second
             val updatedPosition = positionInRow(checkbox)
             val bounds = Rect(
                 (updatedPosition.first - dp(6)).roundToInt(),
@@ -222,8 +261,40 @@ object OnekeyAuthUi {
             bounds.intersect(0, 0, row.width, row.height)
             row.touchDelegate = TouchDelegate(bounds, checkbox)
         }
-        row.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> alignProtocol() }
+        fun topInRoot(view: View): Float {
+            var current = view
+            var top = 0f
+            while (current !== root) {
+                top += current.top + current.translationY
+                current = current.parent as View
+                top -= current.scrollY
+            }
+            return top
+        }
+        fun centerOtherLogin() {
+            val button = loginButton ?: return
+            if (button.height == 0 || row.height == 0 || switch.height == 0) return
+            val buttonBottom = topInRoot(button) + button.height
+            val privacyTop = topInRoot(row)
+            if (privacyTop - buttonBottom < switch.height) {
+                // 空间不足时保留 SDK 初始位置，不挤动登录按钮或协议。
+                switch.translationY = 0f
+                return
+            }
+            val targetTop = (buttonBottom + privacyTop - switch.height) / 2f
+            switch.translationY += targetTop - topInRoot(switch)
+        }
+        val layoutListener = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            alignProtocol()
+            centerOtherLogin()
+        }
+        row.addOnLayoutChangeListener(layoutListener)
+        protocol.addOnLayoutChangeListener(layoutListener)
+        switch.addOnLayoutChangeListener(layoutListener)
+        loginButton?.addOnLayoutChangeListener(layoutListener)
+        root.addOnLayoutChangeListener(layoutListener)
         alignProtocol()
+        centerOtherLogin()
         return true
     }
 }

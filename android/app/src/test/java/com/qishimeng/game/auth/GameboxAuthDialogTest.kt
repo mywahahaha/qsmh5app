@@ -52,12 +52,10 @@ class GameboxAuthDialogTest {
         try {
             dialog.show()
             val decor = dialog.window!!.decorView
-            assertTrue(decor.findViewWithTag<TextView>("gamebox_description").text.contains("骑士盟游戏盒"))
-            val question = decor.findViewWithTag<TextView>("gamebox_question")
-            assertNotNull("确认问句应独立展示", question)
-            assertEquals("是否以此账户登录游戏？", question.text.toString())
-            assertTrue("两段说明应固定在图标区域之外", question.parent === decor.findViewWithTag<ViewGroup>("gamebox_panel"))
-            assertFalse(decor.findViewWithTag<TextView>("gamebox_description").text.contains("是否以此"))
+            val description = decor.findViewWithTag<TextView>("gamebox_description")
+            assertEquals("检测到您已在“${auth.appName}”登录，是否以此账户登录游戏？", description.text.toString())
+            assertNull("提示应合并展示，不再保留独立问句控件", decor.findViewWithTag<View>("gamebox_question"))
+            assertTrue("合并说明应固定在图标区域之外", description.parent === decor.findViewWithTag<ViewGroup>("gamebox_panel"))
             assertEquals("账号：ceshi0203 (180****2115)", decor.findViewWithTag<TextView>("gamebox_account").text.toString())
             assertEquals("其它方式登录", decor.findViewWithTag<TextView>("gamebox_cancel").text.toString())
             decor.findViewWithTag<View>("gamebox_confirm").performClick()
@@ -67,7 +65,7 @@ class GameboxAuthDialogTest {
         } finally { dialog.dismiss(); activity.finish() }
     }
 
-    @Test fun firstDescriptionStartsEightDpBelowHeaderIncludingInnerPadding() {
+    @Test fun descriptionStartsEightDpBelowHeaderIncludingInnerPadding() {
         val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
         val authorization = GameboxAuthorization.parse(JsonParser.parseString(GameboxLoginServiceTest.validResponse).asJsonObject)!!
         val dialog = GameboxAuthDialog(activity, config, authorization, {}, {})
@@ -124,7 +122,7 @@ class GameboxAuthDialogTest {
     }
 
     @Suppress("DEPRECATION")
-    @Test fun eightyBySixtyPercentLandscapeStillShowsFixedActionsAtHighDensity() {
+    @Test fun highDensityLandscapeRequiresEnoughHeightForFortyDpButtons() {
         val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
         val metrics = activity.resources.displayMetrics
         val oldDensity = metrics.density
@@ -134,18 +132,30 @@ class GameboxAuthDialogTest {
         metrics.scaledDensity = 3f
         metrics.densityDpi = 480
         val authorization = GameboxAuthorization.parse(JsonParser.parseString(GameboxLoginServiceTest.validResponse).asJsonObject)!!
-        val dialog = GameboxAuthDialog(activity, config.copy(widthPercent = 80, heightPercent = 60), authorization, {}, {})
         try {
-            dialog.show()
-            val panel = dialog.window!!.decorView.findViewWithTag<ViewGroup>("gamebox_panel")
-            layout(panel.parent as View, panel, 1280, 720)
-            assertTrue("80% × 60% 的横屏弹窗应保留标题、说明和按钮", dialog.isShowing)
-            assertEquals(1024, panel.width)
-            assertEquals(432, panel.height)
-            val confirm = panel.findViewWithTag<View>("gamebox_confirm")
-            assertTrue(bounds(panel, confirm).bottom <= panel.height)
+            for (heightPercent in listOf(60, 80)) {
+                var fallbacks = 0
+                val dialog = GameboxAuthDialog(activity, config.copy(widthPercent = 80, heightPercent = heightPercent),
+                    authorization, {}, { fallbacks++ })
+                try {
+                    dialog.show()
+                    val panel = dialog.window!!.decorView.findViewWithTag<ViewGroup>("gamebox_panel")
+                    layout(panel.parent as View, panel, 1280, 720)
+                    if (heightPercent == 60) {
+                        assertFalse("高密度横屏高度不足以容纳 40dp 按钮时应回退", dialog.isShowing)
+                        assertEquals(1, fallbacks)
+                    } else {
+                        assertTrue("空间足够时应完整显示 40dp 按钮", dialog.isShowing)
+                        assertEquals(0, fallbacks)
+                        assertEquals(1024, panel.width)
+                        assertEquals(576, panel.height)
+                        val confirm = panel.findViewWithTag<View>("gamebox_confirm")
+                        assertEquals(120, confirm.height)
+                        assertTrue(bounds(panel, confirm).bottom <= panel.height)
+                    }
+                } finally { dialog.dismiss() }
+            }
         } finally {
-            dialog.dismiss()
             activity.finish()
             metrics.density = oldDensity
             metrics.scaledDensity = oldScaledDensity
@@ -189,12 +199,15 @@ class GameboxAuthDialogTest {
                 if (height >= 600) assertTrue("空间充足时图标和账号整体居中", kotlin.math.abs(icons.top + account.bottom - card.height) <= 2)
                 assertEquals(width * 40 / 100, panel.width)
                 assertEquals(height * 75 / 100, panel.height)
-                assertEquals("按钮固定高度不能被文字或窗口尺寸撑高", (30 * activity.resources.displayMetrics.density).toInt(), confirm.height)
+                assertEquals("按钮固定高度不能被文字或窗口尺寸撑高", (40 * activity.resources.displayMetrics.density).toInt(), confirm.height)
                 assertEquals(confirm.height, decor.findViewWithTag<View>("gamebox_cancel").height)
                 val buttonBounds = bounds(panel, confirm)
                 val expectedSpacing = (12 * activity.resources.displayMetrics.density).toInt()
                 assertEquals("按钮到底边固定12dp", expectedSpacing, panel.height - buttonBounds.bottom)
-                assertEquals("中间区域到按钮固定12dp", expectedSpacing, buttonBounds.top - bounds(panel, card).bottom)
+                assertEquals("中间区域到按钮固定22dp", (22 * activity.resources.displayMetrics.density).toInt(), buttonBounds.top - bounds(panel, card).bottom)
+                val description = decor.findViewWithTag<View>("gamebox_description")
+                assertEquals("说明控件到中间区域固定12dp", (12 * activity.resources.displayMetrics.density).toInt(),
+                    bounds(panel, card).top - description.bottom)
             }
         } finally { dialog.dismiss(); activity.finish() }
     }
@@ -212,15 +225,14 @@ class GameboxAuthDialogTest {
             val button = panel.findViewWithTag<View>("gamebox_confirm")
             val before = bounds(panel, button)
             val description = panel.findViewWithTag<View>("gamebox_description")
-            val question = panel.findViewWithTag<View>("gamebox_question")
             val card = panel.findViewWithTag<View>("gamebox_account").parent as ViewGroup
             val expectedSpacing = (12 * activity.resources.displayMetrics.density).toInt()
-            assertTrue("两段说明应固定在面板中", description.parent === panel && question.parent === panel)
+            assertTrue("合并说明应固定在面板中", description.parent === panel)
             assertTrue("图标账号区域应裁切溢出的内容", card.clipChildren)
-            assertEquals("中间区域到按钮固定12dp", expectedSpacing, before.top - bounds(panel, card).bottom)
+            assertEquals("中间区域到按钮固定22dp", (22 * activity.resources.displayMetrics.density).toInt(), before.top - bounds(panel, card).bottom)
             assertEquals("长账号不改变按钮底部留白", expectedSpacing, panel.height - before.bottom)
             assertTrue(before.top >= 0 && before.bottom <= panel.height)
-            assertEquals((30 * activity.resources.displayMetrics.density).toInt(), button.height)
+            assertEquals((40 * activity.resources.displayMetrics.density).toInt(), button.height)
         } finally { dialog.dismiss(); activity.finish() }
     }
 

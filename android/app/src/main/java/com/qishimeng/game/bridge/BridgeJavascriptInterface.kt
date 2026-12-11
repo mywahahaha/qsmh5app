@@ -29,7 +29,7 @@ class BridgeJavascriptInterface(
             val arguments = when (method) {
                 "saveLocalStorage" -> LOCAL_STORAGE_GSON.fromJson(request.get("args"), Any::class.java)
                 // 保留无效输入的类型，由业务层按原请求 ID 回调 1001，避免 Map 解码失败丢失回调。
-                "isAppInstalled", "openApp" -> Gson().fromJson(request.get("args"), Any::class.java)
+                "isAppInstalled", "openApp", "saveImgBase64" -> Gson().fromJson(request.get("args"), Any::class.java)
                 else -> Gson().fromJson<Map<String, Any?>>(request.get("args"), ARGUMENTS_TYPE).orEmpty()
             }
             actions.dispatch(method, arguments) { result, afterDelivery ->

@@ -61,6 +61,10 @@ https://box.74meng.com/h5/play?gid=29&sid=1&cid=218&app=1&xid=0
 
 H5 公共调用与当前能力差异见 [JSBridge 清单第 8 节](../JSBridge方法清单_jsbridge.md)。已对齐登录成功、窗口开关/关闭页面的 `data=true`，以及存储输入的 JS 归一化；角色、第三方应用和隐私撤回仍按清单处理平台能力差异。
 
+所有受控页面的主 frame 可调用 `QSMH5APP.saveImgBase64(base64, callback)` 保存图片到系统照片图库。首次保存按需请求仅添加权限；实际保存成功回调 `code=0,data=1`，失败 `data=0`，按 `code` 判断错误。输入上限为 24 MiB，图片上限为 1600 万像素。外部临时弹窗和子 frame 不提供此 Bridge；异步请求的页面关闭后不再交付回调。
+
+应用检测和唤起直接使用 `QSMH5APP.isAppInstalled({packageName: "un74mengBOX://"}, callback)` 与 `QSMH5APP.openApp({packageName: "un74mengBOX://"}, callback)`，返回布尔 `data`。不读取初始化游戏盒配置或映射 Bundle ID。`Config/Info.plist` 和 `Config/Info-Local.plist` 已在 `LSApplicationQueriesSchemes` 中声明 `un74mengBOX`；参数无效或 Scheme 未声明时返回 `code=1001,data=false`。检测结果表示系统能否处理 Scheme，不保证对应唯一 App。详见 [JSBridge 清单](../JSBridge方法清单_jsbridge.md)。
+
 ## 悬浮球（构建 3）
 
 已实现同 Android 的游戏就绪后显示、纵向拖动、点击福利、福利置顶暂隐/返回恢复、Bridge `setFloatingBall` 与心跳 `floating_ball`。H5 使用同一调用；iOS 坐标为 pt，容器采用 safeArea。尺寸和位置字段优先级、完整测试及交付信息见 [悬浮球记录](../docs/iOS悬浮球需求与实现_ios-floating-ball.md)。心跳运营清单 `popup_pages` 尚未实现。

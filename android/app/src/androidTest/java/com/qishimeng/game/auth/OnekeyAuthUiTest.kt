@@ -68,8 +68,8 @@ class OnekeyAuthUiTest {
         assertEquals(12, ui.sloganTextSize)
         assertEquals(14, ui.switchAccTextSize)
         assertEquals(11, ui.privacyTextSize)
-        assertEquals(18, ui.checkBoxWidth)
-        assertEquals(18, ui.checkBoxHeight)
+        assertEquals(20, ui.checkBoxWidth)
+        assertEquals(20, ui.checkBoxHeight)
         assertTrue("其他方式登录与按钮的间距增加 5dp", ui.switchOffsetY >= ui.logBtnOffsetY + ui.logBtnHeight + 17)
         assertTrue("协议应从底部定位并保留间距", ui.privacyOffsetY_B >= 8)
         assertEquals(Color.rgb(85, 85, 85), ui.numberColor)
@@ -157,8 +157,14 @@ class OnekeyAuthUiTest {
                 val switch = texts.single { it.text.toString() == "使用其他方式登录" }
                 val protocol = texts.single { it.text.toString().contains("用户注册协议与隐私政策") }
                 val checkbox = descendants(root).filterIsInstance<CheckBox>().single()
+                val checkboxVisible = Rect()
+                assertTrue(checkbox.getGlobalVisibleRect(checkboxVisible))
+                assertEquals("复选框上下不能被裁切", checkbox.height, checkboxVisible.height())
                 loginButton = generateSequence(button as View?) { it.parent as? View }
                     .first { it.hasOnClickListeners() }
+                val buttonLeft = IntArray(2).also(loginButton::getLocationInWindow)[0]
+                val protocolTextLeft = IntArray(2).also(protocol::getLocationInWindow)[0] + protocol.compoundPaddingLeft
+                assertEquals("协议文字起点应与一键登录按钮左缘对齐", buttonLeft.toFloat(), protocolTextLeft.toFloat(), 1f)
                 assertFalse(checkbox.isChecked)
                 val x = protocol.paddingLeft + protocol.layout.getPrimaryHorizontal(2)
                 val y = protocol.paddingTop + (protocol.layout.getLineTop(0) + protocol.layout.getLineBottom(0)) / 2f
@@ -179,6 +185,14 @@ class OnekeyAuthUiTest {
                 rectangles.zipWithNext().forEach { (above, below) ->
                     assertTrue("授权控件不能重叠：$above / $below", above.bottom <= below.top)
                 }
+                val protocolAncestors = generateSequence(protocol.parent as? View) { it.parent as? View }.toSet()
+                val protocolRow = generateSequence(checkbox.parent as? View) { it.parent as? View }
+                    .first { it in protocolAncestors }
+                fun top(view: View): Int = IntArray(2).also(view::getLocationInWindow)[1]
+                val buttonBottom = top(loginButton) + loginButton.height
+                val privacyTop = top(protocolRow)
+                assertEquals("其他方式登录应在完整登录按钮与协议区域之间居中",
+                    (buttonBottom + privacyTop) / 2f, top(switch) + switch.height / 2f, 2f)
                 val dialogBottom = rectangles.first().top + (ui.dialogHeight * activity.resources.displayMetrics.density).toInt()
                 assertTrue("完整协议文字必须处于弹窗内部", rectangles.last().top + protocol.height <= dialogBottom)
                 assertEquals("协议不能被底部裁切", protocol.height, rectangles.last().height())

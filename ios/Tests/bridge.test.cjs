@@ -9,7 +9,7 @@ function make() {
   const window = {webkit: {messageHandlers: {qsm: {postMessage(payload) { requests.push(JSON.parse(payload)); }}}},
     addEventListener(name, callback) {listeners[name] = callback;}, dispatchEvent() {}};
   const source = fs.readFileSync(path.join(__dirname, '../Resources/bridge.js'), 'utf8').replace('__QSM_DOCUMENT_ID__', 'document-one');
-  vm.runInNewContext(source, {window, Event: function () {}});
+  vm.runInNewContext(source, {window, Blob, Event: function () {}});
   return {window, requests, listeners};
 }
 
@@ -43,6 +43,16 @@ test('保存图片接口直接传递 Base64 字符串', () => {
   assert.deepEqual(requests[0], {
     documentID: 'document-one', id: '1', method: 'saveImgBase64', args: 'data:image/png;base64,AAAA'
   });
+});
+test('超大图片仅回调一次数字失败结果且不发送原生请求', () => {
+  const {window, requests} = make(), results = [];
+  window.QSMH5APP.saveImgBase64('A'.repeat(24 * 1024 * 1024 + 1), r => results.push(r));
+  assert.equal(requests.length, 0);
+  assert.equal(results.length, 1);
+  assert.equal(results[0].code, 1001);
+  assert.equal(results[0].data, 0);
+  window.__QSMH5APP_CALLBACK__('document-one', '1', {code: 0, data: 1});
+  assert.equal(results.length, 1);
 });
 test('关闭大厅接口保留 mode 参数', () => {
   const {window, requests} = make();

@@ -119,6 +119,11 @@
     isAppInstalled: function (packageName) {
       return callNativeBridge('isAppInstalled', { packageName: packageName });
     },
+    isAppAvailableByScheme: function (scheme) {
+      return callNativeBridge('isAppInstalled', {
+        packageName: typeof scheme === 'string' ? scheme + '://' : scheme
+      }).then(function (available) { return available ? 1 : 0; });
+    },
     openApp: function (packageName) {
       return callNativeBridge('openApp', { packageName: packageName });
     },

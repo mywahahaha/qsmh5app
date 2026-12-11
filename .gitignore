@@ -7,6 +7,10 @@ packager/configs/
 packager/staging/
 packager/output/
 
+# 本地 WH 出包工具与目录
+/启动出包工具_start_packager_wh.bat
+/游戏出包-wh/
+
 # 本地开发工具与缓存
 .agents/
 .claude/

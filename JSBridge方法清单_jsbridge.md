@@ -424,7 +424,8 @@ QSMH5APP.saveLocalStorage([
 - 格式：按实际图片内容识别并保留原始文件，支持 PNG、JPEG、WebP、GIF、BMP；图片像素数不能超过 1600 万。Data URL 中声明的 MIME 类型不替代实际内容识别。
 - 保存：写入系统默认相册，每次生成独立文件名。请求异步执行，每个请求只回调一次；只有实际写入并发布到相册后才返回成功。
 - 返回：成功为 `{code:0,msg:"ok",data:1}`；输入或格式错误为 `{code:1001,msg:"具体原因",data:0}`；相册权限拒绝、写入失败等为 `{code:9999,msg:"具体原因",data:0}`。`data` 始终为数字。
-- 平台：当前 iOS 已实现；Android 需在 Windows 开发环境单独接入，不能据此判断 Android 已支持。
+- 平台：Android 与 iOS 均已实现，沿用各端既有可信主文档调用规则。
+- Android 已由远端更新实现，保存到系统公共相册 `Pictures/QSMH5App`，同样返回数字 `data=1/0`；Android 6–9 按需申请存储写入权限，Android 10 及以上无需申请相册读取或存储写入权限。
 
 ```js
 QSMH5APP.saveImgBase64("data:image/png;base64,iVBORw0KGgo...", function (result) {
@@ -656,7 +657,7 @@ else window.addEventListener('QSMH5APPReady', initializeH5Bridge, {once: true});
 | `requestPhoneLogin` | 展示成功 `data=true`，关闭返回 `3003` | 相同关键语义；真实 iOS 取号尚待配置和设备联调 | 通用；成功只代表授权页展示，不代表登录完成 |
 | `logout` | `data=true`，保留隐私及通用存储 | 同语义，旧会话失效 | 通用；由原生继续登录流程 |
 | `saveLocalStorage` / `getLocalStorage` | 保存布尔结果、读取字符串 | 同结构；本次对齐 JS 中非字符串/数字值的归一化 | 通用；高精度、极大或极小数值建议先传字符串，避免两端原生数值格式差异 |
-| `saveImgBase64` | 未实现 | 支持纯 Base64/Data URL、五种图片格式、24 MiB 输入和 1600 万像素限制，并写入系统相册 | iOS 传字符串；先判断 `code`，成功只认 `data===1` |
+| `saveImgBase64` | 支持纯 Base64/Data URL，写入公共相册，返回数字 `data=1/0` | 支持纯 Base64/Data URL、五种图片格式、24 MiB 输入和 1600 万像素限制，并写入系统相册 | 两端传字符串；先判断 `code`，成功只认 `data===1` |
 | `openMiniWindow` / `closeMiniWindow` | 按配置操作窗口，成功 `data=true` | 只支持游戏阶段的 `web_game` / `web_welfare`；打开福利大厅默认切横屏，关闭不旋转 | 福利窗口调用通用；不要在 iOS 打开协议/登录窗口 |
 | `closeWelfarepage` | 已实现；关闭大厅后按合法 `mode` 切方向，`loadPendingGameUrl=true` 时稳定后消费待加载地址 | 已实现同一参数与方向、布局、待加载地址时序 | 大厅进入游戏时两端使用相同调用顺序 |
 | `closePage` | 关闭当前实例，成功 `data=true` | 仅游戏/福利实例；关闭福利不旋转，关闭游戏显示原生重新进入入口 | 游戏/福利页调用通用；其他页不要依赖此功能 |

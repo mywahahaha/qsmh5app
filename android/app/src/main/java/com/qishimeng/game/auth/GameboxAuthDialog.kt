@@ -42,8 +42,9 @@ class GameboxAuthDialog(
         setPadding(dp(12), 0, 0, 0)
         setBackgroundColor(Color.rgb(246, 246, 246))
     }
-    private val description = text("检测到您已在“${authorization.appName}”登录", 14f, "gamebox_description").apply { includeFontPadding = false }
-    private val question = text("是否以此账户登录游戏？", 14f, "gamebox_question").apply { includeFontPadding = false }
+    private val description = text(
+        "检测到您已在“${authorization.appName}”登录，是否以此账户登录游戏？", 12f, "gamebox_description"
+    ).apply { includeFontPadding = false }
     private val accountCard = LinearLayout(activity).apply {
         orientation = LinearLayout.VERTICAL
         gravity = Gravity.CENTER
@@ -66,12 +67,13 @@ class GameboxAuthDialog(
         setPadding(dp(4), dp(1), dp(4), dp(1))
     }
     private val buttons = LinearLayout(activity).apply { gravity = Gravity.CENTER }
-    private val cancelButton = text(authorization.cancelLoginText, 14f, "gamebox_cancel").apply {
+    private val buttonHeight get() = dp(40)
+    private val cancelButton = text(authorization.cancelLoginText, 17f, "gamebox_cancel").apply {
         setTextColor(Color.rgb(130, 130, 130))
         background = rounded(Color.rgb(234, 234, 234), 8f)
         button { finishChoice(false) }
     }
-    private val confirmButton = text(authorization.confirmLoginText, 14f, "gamebox_confirm").apply {
+    private val confirmButton = text(authorization.confirmLoginText, 17f, "gamebox_confirm").apply {
         setTextColor(Color.WHITE)
         background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
             intArrayOf(Color.rgb(221, 0, 0), Color.rgb(255, 41, 45))).apply { cornerRadius = dp(8).toFloat() }
@@ -90,7 +92,7 @@ class GameboxAuthDialog(
         root.isClickable = true
         root.addView(panel, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
         val headerIconSize = dp(16)
-        val title = text("快捷登录", 17f, "gamebox_title").apply {
+        val title = text("快捷登录", 15f, "gamebox_title").apply {
             gravity = Gravity.CENTER_VERTICAL
             setTextColor(Color.GRAY)
             val avatar = activity.getDrawable(R.drawable.gamebox_login_user)?.apply {
@@ -115,16 +117,15 @@ class GameboxAuthDialog(
         header.addView(close, LinearLayout.LayoutParams(dp(48), -1))
         panel.addView(header, LinearLayout.LayoutParams(-1, dp(42)))
         panel.addView(description, LinearLayout.LayoutParams(-1, -2))
-        panel.addView(question, LinearLayout.LayoutParams(-1, -2))
         panel.addView(accountCard, LinearLayout.LayoutParams(-1, 0, 1f))
         accountCard.addView(icons, LinearLayout.LayoutParams(-1, dp(76)))
         icons.addView(boxIcon, LinearLayout.LayoutParams(dp(68), dp(68)))
         icons.addView(arrow, LinearLayout.LayoutParams(dp(76), dp(76)))
         icons.addView(gameIcon, LinearLayout.LayoutParams(dp(68), dp(68)))
         accountCard.addView(account, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(3) })
-        panel.addView(buttons, LinearLayout.LayoutParams(-1, dp(30)))
-        buttons.addView(cancelButton, LinearLayout.LayoutParams(0, dp(30), 1f).apply { rightMargin = dp(10) })
-        buttons.addView(confirmButton, LinearLayout.LayoutParams(0, dp(30), 1f).apply { leftMargin = dp(10) })
+        panel.addView(buttons, LinearLayout.LayoutParams(-1, buttonHeight))
+        buttons.addView(cancelButton, LinearLayout.LayoutParams(0, buttonHeight, 1f).apply { rightMargin = dp(10) })
+        buttons.addView(confirmButton, LinearLayout.LayoutParams(0, buttonHeight, 1f).apply { leftMargin = dp(10) })
         setContentView(root)
         window?.apply {
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
@@ -169,17 +170,17 @@ class GameboxAuthDialog(
         val panelWidth = (width * config.widthPercent / 100f).roundToInt().coerceIn(1, width)
         val panelHeight = (height * config.heightPercent / 100f).roundToInt().coerceIn(1, height)
         val padding = minOf(dp(18), panelWidth / 18)
-        val buttonVerticalSpacing = dp(12)
+        val buttonTopSpacing = dp(22)
+        val buttonBottomSpacing = dp(12)
+        val cardTopSpacing = dp(12)
         val descriptionTopSpacing = dp(5)
         description.setPadding(0, dp(3), 0, dp(3))
-        question.setPadding(0, dp(3), 0, dp(3))
         val textWidth = View.MeasureSpec.makeMeasureSpec((panelWidth - padding * 2).coerceAtLeast(1), View.MeasureSpec.EXACTLY)
         val textHeight = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
         description.measure(textWidth, textHeight)
-        question.measure(textWidth, textHeight)
         // 标题、说明和按钮保持固定；剩余空间只交给图标账号区域。
-        val fixedHeight = dp(42) + descriptionTopSpacing + description.measuredHeight + question.measuredHeight +
-            dp(7) + dp(30) + buttonVerticalSpacing * 2
+        val fixedHeight = dp(42) + descriptionTopSpacing + description.measuredHeight +
+            cardTopSpacing + buttonHeight + buttonTopSpacing + buttonBottomSpacing
         if (panelHeight < fixedHeight ||
             panelWidth < padding * 2 + (dp(10) + dp(30)) * 2) {
             finishChoice(false)
@@ -189,14 +190,13 @@ class GameboxAuthDialog(
         description.layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
             leftMargin = padding; rightMargin = padding; topMargin = descriptionTopSpacing
         }
-        question.layoutParams = LinearLayout.LayoutParams(-1, -2).apply { leftMargin = padding; rightMargin = padding }
-        buttons.layoutParams = LinearLayout.LayoutParams(-1, dp(30)).apply {
+        buttons.layoutParams = LinearLayout.LayoutParams(-1, buttonHeight).apply {
             leftMargin = padding; rightMargin = padding
-            topMargin = buttonVerticalSpacing; bottomMargin = buttonVerticalSpacing
+            topMargin = buttonTopSpacing; bottomMargin = buttonBottomSpacing
         }
         accountCard.setPadding(padding, dp(7), padding, dp(7))
         accountCard.layoutParams = LinearLayout.LayoutParams(-1, 0, 1f).apply {
-            leftMargin = padding; rightMargin = padding; topMargin = dp(7)
+            leftMargin = padding; rightMargin = padding; topMargin = cardTopSpacing
         }
     }
 

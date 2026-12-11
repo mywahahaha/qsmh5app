@@ -5,6 +5,8 @@
     <!-- 游戏盒只直接尝试读取，不主动申请；保留声明以复用用户此前已授予的权限。 -->
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
+    <!-- Android 6–9 保存相册时申请，Android 10+ 通过 MediaStore 写入无需此权限。 -->
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
 
     <!-- Android 11+：查询有桌面入口的应用，并显式声明业务目标；不申请全量应用列表权限。 -->
     <queries>

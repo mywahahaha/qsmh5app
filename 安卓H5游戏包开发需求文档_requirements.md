@@ -473,6 +473,7 @@ H5 页面通过全局对象 `QSMH5APP` 与原生交互。接口范围包括：
 - 游戏信息与屏幕方向：`getGameInfo`、`getWelfareInfo`、`changeScreenmode`。
 - 游戏角色：`saveGameRole`、`getGameRole`。
 - 本地存储：`saveLocalStorage`、`getLocalStorage`。
+- 相册保存：`saveImgBase64(base64, callback)` 接收纯 Base64 或图片 Data URL，异步写入系统相册。Android 成功 `code:0,data:1`，参数错误 `code:1001,data:0`，权限拒绝或写入失败 `code:9999,data:0`；iOS 成功时 `data` 为原始 Base64 字符串，失败时为 `""`，错误码一致。Android 6–9 按需申请写入权限，Android 10+ 无需相册读取权限；iOS 按需申请仅添加照片权限。
 - 第三方应用：`isAppInstalled`、`openApp`，均接收 `{packageName}`，通过统一异步回调的 `data` 返回布尔值。检测可见且已安装的包为 `true`，未安装或系统不可见为 `false`；打开采用系统提供的包启动入口，系统接受启动请求为 `true`，未安装、无入口或系统拒绝为 `false`。参数无效返回 `code:1001,data:false`，其他异常返回 `code:9999,data:false`。
 - 第三方应用能力仅供已注入 Bridge 的可信页面调用；打开应由 H5 按钮点击触发，不自动下载、安装或跳转商店。Android 11+ 声明 MAIN/LAUNCHER 包查询和 `com.me74.qsmhz`，不使用 `QUERY_ALL_PACKAGES`；其他无桌面入口的目标包须在 Manifest 的 `queries` 中显式添加后重新出包，不能保证任意隐藏包的检测准确性。应用安装信息的使用应纳入隐私披露，H5 不应批量枚举包名。
 - 悬浮球与窗口：`setFloatingBall`、`openMiniWindow`、`closeMiniWindow`、`closeWelfarepage`、`changeGameUrl`、`closePage`。

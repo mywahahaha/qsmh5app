@@ -10,7 +10,7 @@
       }
 
       try {
-        bridge[method](params || {}, function (result) {
+        bridge[method](typeof params === 'undefined' ? {} : params, function (result) {
           if (!result) {
             reject(new Error('SDK 未返回结果'));
             return;
@@ -106,6 +106,9 @@
         mode: mode,
         loadPendingGameUrl: loadPendingGameUrl === true
       });
+    },
+    saveImgBase64: function (base64) {
+      return callNativeBridge('saveImgBase64', base64);
     },
     changeGameUrl: function (url, waitCloseWelfarepage) {
       return callNativeBridge('changeGameUrl', {

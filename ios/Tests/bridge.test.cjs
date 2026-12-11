@@ -24,6 +24,26 @@ test('注册屏幕方向切换方法并原样发送参数', () => {
   window.QSMH5APP.changeScreenmode({mode: 'horizontal'}, () => {});
   assert.deepEqual(requests[0], {documentID: 'document-one', id: '1', method: 'changeScreenmode', args: {mode: 'horizontal'}});
 });
+test('iOS 应用接口透传 Scheme URL 并按请求仅交付一次布尔结果', () => {
+  const {window, requests} = make(), results = [];
+  window.QSMH5APP.isAppInstalled({packageName: 'un74mengBOX://'}, r => results.push(['installed', r.data]));
+  window.QSMH5APP.openApp({packageName: 'un74mengBOX://'}, r => results.push(['opened', r.data]));
+  assert.deepEqual(requests.map(r => [r.method, r.args]), [
+    ['isAppInstalled', {packageName: 'un74mengBOX://'}],
+    ['openApp', {packageName: 'un74mengBOX://'}]
+  ]);
+  window.__QSMH5APP_CALLBACK__('document-one', '2', {code: 0, msg: 'ok', data: false});
+  window.__QSMH5APP_CALLBACK__('document-one', '1', {code: 0, msg: 'ok', data: true});
+  window.__QSMH5APP_CALLBACK__('document-one', '1', {code: 0, msg: 'ok', data: false});
+  assert.deepEqual(results, [['opened', false], ['installed', true]]);
+});
+test('保存图片接口直接传递 Base64 字符串', () => {
+  const {window, requests} = make();
+  window.QSMH5APP.saveImgBase64('data:image/png;base64,AAAA', () => {});
+  assert.deepEqual(requests[0], {
+    documentID: 'document-one', id: '1', method: 'saveImgBase64', args: 'data:image/png;base64,AAAA'
+  });
+});
 test('关闭大厅接口保留 mode 参数', () => {
   const {window, requests} = make();
   window.QSMH5APP.closeWelfarepage({mode: 'vertical'}, () => {});

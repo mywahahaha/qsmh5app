@@ -134,12 +134,12 @@ import ATAuthSDK
         }
         model.sloganFrameBlock = { _, size, _ in layout(size).slogan }
         model.loginBtnText = NSAttributedString(string: style.loginText, attributes: [.foregroundColor:UIColor.white,.font:UIFont.systemFont(ofSize:16)])
-        let loginBackground = OnekeyBrand.buttonImage(OnekeyBrand.orange)
-        // SDK 顺序为正常、禁用、高亮；协议勾选及按下状态均保持 #FF6600。
+        let loginBackground = OnekeyBrand.buttonImage(style.primaryColor)
+        // SDK 顺序为正常、禁用、高亮；均使用接口配置的按钮背景色。
         model.loginBtnBgImgs = [loginBackground,loginBackground,loginBackground]
         model.loginBtnFrameBlock = { _, size, _ in layout(size).login }
         model.changeBtnIsHidden = false
-        model.changeBtnTitle = NSAttributedString(string: style.otherLoginText, attributes: [.foregroundColor:OnekeyBrand.text,.font:UIFont.systemFont(ofSize:13)])
+        model.changeBtnTitle = NSAttributedString(string: style.otherLoginText, attributes: [.foregroundColor:OnekeyBrand.text,.font:UIFont.systemFont(ofSize:14)])
         model.changeBtnFrameBlock = { _, size, _ in layout(size).change }
         model.checkBoxIsChecked = false; model.checkBoxIsHidden = false
         model.privacyAlertIsNeedShow = false

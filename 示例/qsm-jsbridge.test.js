@@ -9,6 +9,7 @@ var welfareInfoCallback;
 var screenModeParams;
 var closeWelfareParams;
 var changeGameUrlParams;
+var saveImgBase64Params;
 var context = {
   QSMH5APP: {
     getGameInfo: function (params, callback) {
@@ -28,6 +29,10 @@ var context = {
     changeGameUrl: function (params, callback) {
       changeGameUrlParams = params;
       callback({ code: 0, data: true });
+    },
+    saveImgBase64: function (params, callback) {
+      saveImgBase64Params = params;
+      callback({ code: 0, data: 1 });
     }
   },
   Promise: Promise,
@@ -110,6 +115,9 @@ async function run() {
     url: 'https://box.74meng.com/game',
     waitCloseWelfarepage: true
   });
+
+  assert.equal(await context.GameBridge.saveImgBase64('data:image/png;base64,AAAA'), 1);
+  assert.equal(saveImgBase64Params, 'data:image/png;base64,AAAA');
 
   assert.equal(await context.GameBridge.closeWelfarepage('horizontal', true), true);
   assert.deepEqual(JSON.parse(JSON.stringify(closeWelfareParams)), {

@@ -36,6 +36,7 @@
    'getAccountToken','getGameInfo','getWelfareInfo','logout','openMiniWindow','closeMiniWindow','changeGameUrl','changeScreenmode','closePage','closeWelfarepage',
    'saveLocalStorage','getLocalStorage','saveGameRole','getGameRole','setFloatingBall','isAppInstalled','openApp']
     .forEach(function (method) { bridge[method] = function (args, callback) { invoke(method, args, callback); }; });
+  bridge.saveImgBase64 = function (base64, callback) { invoke('saveImgBase64', base64, callback); };
   window.QSMH5APP = bridge;
   window.addEventListener('pagehide', function () { callbacks = Object.create(null); });
   window.dispatchEvent(new Event('QSMH5APPReady'));

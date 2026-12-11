@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 
 @MainActor protocol AuthGateway: AnyObject {
     var available: Bool { get }
@@ -49,6 +50,9 @@ struct BridgeContext {
     private let stageScreenMode: (@MainActor (ScreenMode) -> Void)?
     private let applyStagedScreenMode: (@MainActor () -> Void)?
     private let waitForScreenMode: @MainActor (ScreenMode?) async -> Bool
+    private let imageSaver: ImageSaver
+    private let canOpenAppURL: @MainActor (URL) -> Bool
+    private let openAppURL: @MainActor (URL) async -> Bool
     var onView: ((ViewEvent) -> Void)?
     var confirmRevocation: (@MainActor () async -> Bool)?
     private(set) var epoch: UInt64 = 0
@@ -97,6 +101,13 @@ struct BridgeContext {
          stageScreenMode: (@MainActor (ScreenMode) -> Void)? = nil,
          applyStagedScreenMode: (@MainActor () -> Void)? = nil,
          waitForScreenMode: @escaping @MainActor (ScreenMode?) async -> Bool = { _ in true },
+         imageSaver: ImageSaver? = nil,
+         canOpenAppURL: @escaping @MainActor (URL) -> Bool = { UIApplication.shared.canOpenURL($0) },
+         openAppURL: @escaping @MainActor (URL) async -> Bool = { url in
+             await withCheckedContinuation { continuation in
+                 UIApplication.shared.open(url, options: [:]) { continuation.resume(returning: $0) }
+             }
+         },
          initializationPause: @escaping @MainActor (TimeInterval) async throws -> Void = { seconds in
              try await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
          }, clearWebData: @escaping @MainActor () async -> Void = {}) {
@@ -107,6 +118,8 @@ struct BridgeContext {
         self.changeScreenMode = changeScreenMode
         self.stageScreenMode = stageScreenMode; self.applyStagedScreenMode = applyStagedScreenMode
         self.waitForScreenMode = waitForScreenMode
+        self.imageSaver = imageSaver ?? PhotoLibraryImageSaver()
+        self.canOpenAppURL = canOpenAppURL; self.openAppURL = openAppURL
         self.initializationPause = initializationPause
     }
     var headers: [String: String] {
@@ -427,9 +440,9 @@ struct BridgeContext {
     func handle(method: String, args: Any, context: BridgeContext, reply: @escaping Reply) async {
         guard context.epoch == epoch, context.isCurrent(), !stored.cleanupPending, !revocationActive else { return }
         let object = args as? [String: Any]
-        let falseMethods: Set<String> = ["notifyLoginSuccess", "logout", "changeGameUrl", "changeScreenmode", "saveLocalStorage", "revokePrivacyPolicy", "setFloatingBall"]
+        let falseMethods: Set<String> = ["notifyLoginSuccess", "logout", "changeGameUrl", "changeScreenmode", "saveLocalStorage", "saveImgBase64", "revokePrivacyPolicy", "setFloatingBall", "isAppInstalled", "openApp"]
         func bad() -> BridgeResult { .failure(1001, "参数或当前页面状态无效", data: method == "getLocalStorage" ? "" : (falseMethods.contains(method) ? false : NSNull())) }
-        if method != "saveLocalStorage", method != "changeScreenmode", method != "closeWelfarepage", object == nil { await reply(bad()); return }
+        if method != "saveLocalStorage", method != "changeScreenmode", method != "closeWelfarepage", method != "saveImgBase64", object == nil { await reply(bad()); return }
         do {
             switch method {
             case "getGameInfo":
@@ -441,6 +454,19 @@ struct BridgeContext {
                       let entryMode = welfareEntryMode else { await reply(bad()); return }
                 await reply(.ok(["entryMode": entryMode.rawValue, "currentMode": screenMode.rawValue]))
             case "getAccountToken": await reply(.ok(["accountToken": stored.consent == .agreed ? token : ""]))
+            case "isAppInstalled", "openApp":
+                guard let packageName = object?["packageName"] as? String,
+                      packageName.range(of: "^[A-Za-z][A-Za-z0-9+.-]*://$", options: .regularExpression) != nil,
+                      let url = URL(string: packageName), let scheme = url.scheme,
+                      !packageName.unicodeScalars.contains(where: { CharacterSet.whitespacesAndNewlines.contains($0) }) else {
+                    await reply(.failure(1001, "packageName 必须为 Scheme URL，例如 un74mengBOX://", data: false)); return
+                }
+                let schemes = Bundle.main.object(forInfoDictionaryKey: "LSApplicationQueriesSchemes") as? [String] ?? []
+                guard schemes.contains(where: { $0.caseInsensitiveCompare(scheme) == .orderedSame }) else {
+                    await reply(.failure(1001, "目标 Scheme 未在安装包中声明，请更新安装包", data: false)); return
+                }
+                if method == "isAppInstalled" { await reply(.ok(canOpenAppURL(url))) }
+                else { await reply(.ok(await openAppURL(url))) }
             case "agreePrivacyPolicy":
                 guard phase == .privacy, context.instance == "web_agreement" else { await reply(bad()); return }
                 try agree(); let stamp = epoch; await reply(.ok())
@@ -589,6 +615,17 @@ struct BridgeContext {
                     state.values[item["key"] as! String] = value
                 }
                 try save(state); await reply(.ok(true))
+            case "saveImgBase64":
+                guard let value = args as? String else {
+                    await reply(.failure(1001, "参数必须是字符串", data: 0)); return
+                }
+                do {
+                    await reply(.ok(try await imageSaver.save(base64: value)))
+                } catch let error as SaveImageError {
+                    await reply(.failure(error.code, error.message, data: 0))
+                } catch {
+                    await reply(.failure(9999, error.localizedDescription, data: 0))
+                }
             case "getLocalStorage":
                 guard let key = object?["key"] as? String else { await reply(bad()); return }
                 await reply(.ok(stored.values[key] ?? ""))

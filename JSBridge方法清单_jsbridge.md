@@ -73,6 +73,7 @@ QSMH5APP.getAccountToken({}, function (result) {
 | `getGameRole` | H5 → 原生 | 游戏角色 | 按游戏 ID 获取本地角色信息 |
 | `saveLocalStorage` | H5 → 原生 | 本地存储 | 以键值对象或键值对象数组保存数据，同名 key 覆盖 |
 | `getLocalStorage` | H5 → 原生 | 本地存储 | 按 key 读取字符串，不存在时为空字符串 |
+| `saveImgBase64` | H5 → 原生 | 系统相册 | 将 Base64 图片异步保存到系统默认相册；iOS 已实现 |
 | `isAppInstalled` | H5 → 原生 | 第三方应用 | 按包名异步检测应用是否安装 |
 | `openApp` | H5 → 原生 | 第三方应用 | 按包名打开应用的系统启动入口 |
 | `setFloatingBall` | H5 → 原生 | 悬浮球 | 设置悬浮球状态（样式与显隐） |
@@ -416,6 +417,23 @@ QSMH5APP.saveLocalStorage([
 });
 ```
 
+#### `saveImgBase64`
+
+- 调用：`QSMH5APP.saveImgBase64(base64, callback)`；第一个参数必须直接传字符串，不传对象。
+- 输入：支持纯 Base64 和 `data:image/png;base64,...` 形式的图片 Data URL；Base64 中的空白和换行会忽略。输入不超过 24 MiB。
+- 格式：按实际图片内容识别并保留原始文件，支持 PNG、JPEG、WebP、GIF、BMP；图片像素数不能超过 1600 万。Data URL 中声明的 MIME 类型不替代实际内容识别。
+- 保存：写入系统默认相册，每次生成独立文件名。请求异步执行，每个请求只回调一次；只有实际写入并发布到相册后才返回成功。
+- 返回：成功为 `{code:0,msg:"ok",data:1}`；输入或格式错误为 `{code:1001,msg:"具体原因",data:0}`；相册权限拒绝、写入失败等为 `{code:9999,msg:"具体原因",data:0}`。`data` 始终为数字。
+- 平台：当前 iOS 已实现；Android 需在 Windows 开发环境单独接入，不能据此判断 Android 已支持。
+
+```js
+QSMH5APP.saveImgBase64("data:image/png;base64,iVBORw0KGgo...", function (result) {
+  if (result.code === 0 && result.data === 1) {
+    // 图片已实际写入系统相册。
+  }
+});
+```
+
 #### `getLocalStorage`
 
 - 说明：按 key 获取本地保存的值。
@@ -434,14 +452,14 @@ QSMH5APP.getLocalStorage({ key: "missing" }, function (result) {
 });
 ```
 
-### 3.8 第三方应用（Android）
+### 3.8 第三方应用
 
-这两个接口仅适用于已注入 `QSMH5APP` 的安卓 SDK WebView，纯浏览器页面不能检测手机应用。安装状态限定当前用户/资料空间；不是其他用户或工作资料空间的全设备扫描。
+这两个接口用于已注入 `QSMH5APP` 的 SDK WebView，纯浏览器页面不能检测手机应用。Android 的 `packageName` 传应用包名，安装状态限定当前用户/资料空间；iOS 的同名参数直接传 Scheme URL（如 `un74mengBOX://`），不传 Bundle ID，也不读取初始化 `gamebox.ios.app`。
 
 #### `isAppInstalled`
 
-- 调用：`QSMH5APP.isAppInstalled({packageName: "com.me74.qsmhz"}, callback)`。
-- 参数：`packageName` 必填，必须为非空、符合安卓包名格式的字符串；不接受 URI、组件名或带空格字符串。
+- 调用：Android 为 `QSMH5APP.isAppInstalled({packageName: "com.me74.qsmhz"}, callback)`；iOS 为 `QSMH5APP.isAppInstalled({packageName: "un74mengBOX://"}, callback)`。
+- 参数：`packageName` 必填。Android 必须为有效应用包名，不接受 URI、组件名或空格；iOS 必须为 `Scheme://` 形式的字符串，详见下方说明。
 - 回调：可见且已安装为 `{code:0,msg:"ok",data:true}`；未安装或受系统包可见性限制时为 `{code:0,msg:"ok",data:false}`。
 - 参数错误为 `code:1001,data:false`；非预期查询异常为 `code:9999,data:false`。先检查 `code`，不要将操作异常当成未安装。
 
@@ -457,9 +475,9 @@ QSMH5APP.isAppInstalled({ packageName: "com.me74.qsmhz" }, function (result) {
 
 #### `openApp`
 
-- 调用：`QSMH5APP.openApp({packageName: "com.me74.qsmhz"}, callback)`；包名约束与检测接口一致。
+- 调用：Android 为 `QSMH5APP.openApp({packageName: "com.me74.qsmhz"}, callback)`；iOS 为 `QSMH5APP.openApp({packageName: "un74mengBOX://"}, callback)`；参数约束与检测接口一致。
 - 返回：系统接受启动请求为 `{code:0,msg:"ok",data:true}`，不代表第三方页面已经展示或业务已完成；未安装、系统无法找到入口或拒绝启动为 `{code:0,msg:"ok",data:false}`。参数错误为 `code:1001,data:false`；非预期异常为 `code:9999,data:false`。
-- 应由 H5 用户点击触发，不在加载时自动打开；原生接口本身不能验证 WebView 的用户手势。不会下载应用、跳转商店或接受自定义 Intent/组件/URI。应用切后台后，H5 回调可能在回到页面时才可观察到。
+- 应由 H5 用户点击触发，不在加载时自动打开；原生接口本身不能验证 WebView 的用户手势。不会下载应用或跳转商店。Android 不接受自定义 Intent/组件/URI，iOS 只接受下述根 Scheme URL。应用切后台后，H5 回调可能在回到页面时才可观察到。
 
 ```html
 <button id="open-game" type="button">打开游戏</button>
@@ -480,6 +498,25 @@ document.getElementById("open-game").addEventListener("click", function () {
 - 新增接口必须重新构建并安装安卓包，仅更新 H5 或 `qsm-jsbridge.js` 不会让旧 APK 获得原生能力。
 - 仅在业务需要时查询指定包，按分发平台政策最小化查询范围，并在隐私政策中披露用途，不进行全量应用枚举。
 - 示例脚本另提供 `GameBridge.isAppInstalled(packageName)`、`GameBridge.openApp(packageName)`，Promise 成功直接得到布尔值，非零 `code` 则 reject。完整按钮示例见 `示例/vue2-jsbridge-demo.html`。
+
+#### iOS Scheme URL 检测与唤起
+
+- H5 参数为 `{packageName: "un74mengBOX://"}`，直接将根 Scheme URL 交给原生检测和唤起；不读取 `gamebox.ios.app`、不做 Bundle ID 映射，也不依赖游戏盒登录开关。
+- 必须传完整的 `Scheme://` 格式；裸 Scheme、Bundle ID、首尾空白、页面路径、查询参数和 fragment 均返回参数错误。本接口只用于检测和打开应用，不执行深层页面跳转。
+- 安装包在 `LSApplicationQueriesSchemes` 中声明 `un74mengBOX`。检测使用 `UIApplication.canOpenURL`，返回 `code=0,data=true/false`；含义为系统是否有应用能处理目标 Scheme，不能精确验证 Bundle ID。
+- 唤起使用 `UIApplication.open` 的异步完成结果，仅在系统完成回调后交付一次 `code=0,data=true/false`，不自动跳商店或浏览器。回到游戏后 H5 才可能观察到回调。
+- 两个接口都只允许安装包查询白名单中声明的 Scheme，比较时忽略大小写。参数错误或未声明时返回 `code=1001,data=false`。新增未声明的 Scheme 仍需更新安装包的查询白名单并重新构建安装。
+
+```js
+QSMH5APP.isAppInstalled({ packageName: "un74mengBOX://" }, function (result) {
+  if (result.code === 0) console.log(result.data); // 布尔值
+  else console.error(result.msg);
+});
+QSMH5APP.openApp({ packageName: "un74mengBOX://" }, function (result) {
+  if (result.code !== 0) console.error(result.msg);
+  else if (!result.data) console.log("系统未能打开目标应用");
+});
+```
 
 ## 4. H5 屏幕适配
 
@@ -619,6 +656,7 @@ else window.addEventListener('QSMH5APPReady', initializeH5Bridge, {once: true});
 | `requestPhoneLogin` | 展示成功 `data=true`，关闭返回 `3003` | 相同关键语义；真实 iOS 取号尚待配置和设备联调 | 通用；成功只代表授权页展示，不代表登录完成 |
 | `logout` | `data=true`，保留隐私及通用存储 | 同语义，旧会话失效 | 通用；由原生继续登录流程 |
 | `saveLocalStorage` / `getLocalStorage` | 保存布尔结果、读取字符串 | 同结构；本次对齐 JS 中非字符串/数字值的归一化 | 通用；高精度、极大或极小数值建议先传字符串，避免两端原生数值格式差异 |
+| `saveImgBase64` | 未实现 | 支持纯 Base64/Data URL、五种图片格式、24 MiB 输入和 1600 万像素限制，并写入系统相册 | iOS 传字符串；先判断 `code`，成功只认 `data===1` |
 | `openMiniWindow` / `closeMiniWindow` | 按配置操作窗口，成功 `data=true` | 只支持游戏阶段的 `web_game` / `web_welfare`；打开福利大厅默认切横屏，关闭不旋转 | 福利窗口调用通用；不要在 iOS 打开协议/登录窗口 |
 | `closeWelfarepage` | 已实现；关闭大厅后按合法 `mode` 切方向，`loadPendingGameUrl=true` 时稳定后消费待加载地址 | 已实现同一参数与方向、布局、待加载地址时序 | 大厅进入游戏时两端使用相同调用顺序 |
 | `closePage` | 关闭当前实例，成功 `data=true` | 仅游戏/福利实例；关闭福利不旋转，关闭游戏显示原生重新进入入口 | 游戏/福利页调用通用；其他页不要依赖此功能 |
@@ -626,7 +664,7 @@ else window.addEventListener('QSMH5APPReady', initializeH5Bridge, {once: true});
 | `changeScreenmode` | 已实现横竖屏强制切换和幂等成功返回 | 已实现横竖屏强制切换和幂等成功返回 | 参数只接受 `horizontal` / `vertical` |
 | `setFloatingBall` | 已实现，福利置顶临时隐藏 | 已实现，同显隐/激活及恢复规则 | 调用通用；传布尔 `show/active`，缺初始化配置时 `code=0,data=false` |
 | `saveGameRole` / `getGameRole` | 已实现 | 尚未实现，返回非零错误 | 当前按 `deviceType` 隐藏 iOS 相关入口或提供 H5 自身降级 |
-| `isAppInstalled` / `openApp` | 接受安卓包名，受系统可见性限制 | 尚未实现，返回非零错误 | 当前仅 Android 使用；不能把安卓包名直接用于 iOS |
+| `isAppInstalled` / `openApp` | `packageName` 传安卓包名，受系统可见性限制 | 同名参数直接传根 Scheme URL（如 `un74mengBOX://`），仅允许包内查询白名单中的 Scheme，不依赖初始化配置 | 两端参数值不同，`data` 均为布尔值 |
 | `revokePrivacyPolicy` | 当前注入器没有此方法 | 已实现原生确认和清理 | iOS 专属；先判断方法存在再调用 |
 | `getWelfareInfo` | 已实现 | 已实现 | 当前有效大厅文档读取本轮入场方向 |
 | `on` / `off` | 空实现 | 不提供 | 两端通过标准 viewport 变化适配方向 |

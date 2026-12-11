@@ -55,6 +55,15 @@ import XCTest
     func cancel() {}
 }
 
+@MainActor final class StubImageSaver: ImageSaver {
+    var result: Result<Int, SaveImageError> = .success(1)
+    var inputs: [String] = []
+    func save(base64: String) async throws -> Int {
+        inputs.append(base64)
+        return try result.get()
+    }
+}
+
 struct CapturingTransport: HTTPTransport {
     let handler: (URLRequest) throws -> (Data, Int)
     func send(_ request: URLRequest) async throws -> (Data, Int) { try handler(request) }
@@ -63,6 +72,123 @@ struct CapturingTransport: HTTPTransport {
 @MainActor final class CoreTests: XCTestCase {
     let policy = URLPolicy(localOrigin: nil)
     let identity = GameIdentity(gameID: 29, version: "1.0.1", packageCode: "")
+    func externalAppCoordinator(initialization: Data? = nil, initialGameURL: URL? = nil,
+                                canOpen: @escaping @MainActor (URL) -> Bool = { _ in XCTFail("不应执行系统检测"); return false },
+                                open: @escaping @MainActor (URL) async -> Bool = { _ in XCTFail("不应唤起应用"); return false }) -> AppCoordinator {
+        AppCoordinator(identity: identity, policy: policy, backend: StubBackend(initialization ?? fixture()),
+                       repository: MemoryRepository(), vault: MemoryVault(), gateway: UnavailableAuthGateway(),
+                       initialGameURL: initialGameURL, canOpenAppURL: canOpen, openAppURL: open)
+    }
+    func testExternalAppsDoNotRequireInitializationConfiguration() async {
+        var queried: [String] = [], opened: [String] = []
+        let sut = externalAppCoordinator(canOpen: { queried.append($0.absoluteString); return true },
+                                         open: { opened.append($0.absoluteString); return true })
+        XCTAssertNil(sut.configuration)
+        for method in ["isAppInstalled", "openApp"] {
+            let result = await call(sut, method, ["packageName": "un74mengBOX://"])
+            XCTAssertEqual(result?.code, 0)
+            XCTAssertEqual(JSON.boolean(result?.data), true)
+        }
+        XCTAssertEqual(queried, ["un74mengBOX://"])
+        XCTAssertEqual(opened, ["un74mengBOX://"])
+    }
+    func testExternalAppsIgnoreGameboxInitializationFields() async throws {
+        let apps: [Any] = [NSNull(),
+            ["bundle_id": "com.example.other", "scheme_url": "otherScheme"],
+            [["bundle_id": "com.me74.qsmhz", "scheme_url": "un74mengBOX"]]]
+        for app in apps {
+            var root = try XCTUnwrap(JSONSerialization.jsonObject(with: fixture()) as? [String: Any])
+            var body = try XCTUnwrap(root["data"] as? [String: Any])
+            body["gamebox"] = ["ios": ["open": 0, "app": app]]
+            root["data"] = body
+            var queried: [String] = [], opened: [String] = []
+            let sut = externalAppCoordinator(initialization: try JSONSerialization.data(withJSONObject: root),
+                canOpen: { queried.append($0.absoluteString); return true },
+                open: { opened.append($0.absoluteString); return true })
+            await sut.start()
+            for method in ["isAppInstalled", "openApp"] {
+                let result = await call(sut, method, ["packageName": "un74mengBOX://"])
+                XCTAssertEqual(result?.code, 0)
+                XCTAssertEqual(JSON.boolean(result?.data), true)
+            }
+            XCTAssertEqual(queried, ["un74mengBOX://"])
+            XCTAssertEqual(opened, ["un74mengBOX://"])
+        }
+    }
+    func testIsAppInstalledReadsSchemeURLAndReturnsBoolean() async {
+        for available in [true, false] {
+            for schemeURL in ["un74mengBOX://", "un74mengbox://", "UN74MENGBOX://"] {
+                var queried: [String] = []
+                let sut = externalAppCoordinator(canOpen: { queried.append($0.absoluteString); return available })
+                let result = await call(sut, "isAppInstalled", ["packageName": schemeURL])
+                XCTAssertEqual(result?.code, 0)
+                XCTAssertEqual(JSON.boolean(result?.data), available)
+                XCTAssertEqual(queried, [schemeURL])
+            }
+        }
+    }
+    func testOpenAppWaitsForSystemCompletionAndDeliversOneBoolean() async throws {
+        var continuation: CheckedContinuation<Bool, Never>?
+        var opened: [String] = [], results: [BridgeResult] = []
+        let sut = externalAppCoordinator(open: { url in
+            opened.append(url.absoluteString)
+            return await withCheckedContinuation { continuation = $0 }
+        })
+        let task = Task { @MainActor in
+            await sut.handle(method: "openApp", args: ["packageName": "un74mengBOX://"], context: context(sut, "web_game")) {
+                results.append($0)
+            }
+        }
+        for _ in 0..<100 where continuation == nil { await Task.yield() }
+        XCTAssertEqual(opened, ["un74mengBOX://"])
+        XCTAssertTrue(results.isEmpty)
+        let completion = try XCTUnwrap(continuation)
+        completion.resume(returning: true)
+        await task.value
+        XCTAssertEqual(results.count, 1)
+        XCTAssertEqual(results.first?.code, 0)
+        XCTAssertEqual(JSON.boolean(results.first?.data), true)
+    }
+    func testOpenAppSystemRejectionIsNormalFalse() async {
+        let sut = externalAppCoordinator(open: { _ in false })
+        let result = await call(sut, "openApp", ["packageName": "un74mengBOX://"])
+        XCTAssertEqual(result?.code, 0)
+        XCTAssertEqual(JSON.boolean(result?.data), false)
+    }
+    func testExternalAppRejectsBundleIDAndMalformedSchemeURLsWithoutSystemCalls() async {
+        let sut = externalAppCoordinator()
+        let invalid: [Any] = [NSNull(), "un74mengBOX://", [:], ["packageName": NSNull()], ["packageName": true],
+            ["packageName": ""], ["packageName": "com.me74.qsmhz"], ["packageName": "un74mengBOX"],
+            ["packageName": "un74mengBOX://login"], ["packageName": "un74mengBOX://?token=abc"],
+            ["packageName": "un74mengBOX://#fragment"], ["packageName": "un74mengBOX://\n"],
+            ["packageName": " un74mengBOX://"], ["packageName": "1invalid://"]]
+        for method in ["isAppInstalled", "openApp"] {
+            for args in invalid {
+                let result = await call(sut, method, args)
+                XCTAssertEqual(result?.code, 1001)
+                XCTAssertEqual(JSON.boolean(result?.data), false)
+            }
+        }
+    }
+    func testExternalAppUndeclaredSchemeIsExplicitErrorWithoutSystemCalls() async {
+        let sut = externalAppCoordinator()
+        for schemeURL in ["otherScheme://", "https://", "file://"] {
+            for method in ["isAppInstalled", "openApp"] {
+                let result = await call(sut, method, ["packageName": schemeURL])
+                XCTAssertEqual(result?.code, 1001)
+                XCTAssertEqual(JSON.boolean(result?.data), false)
+                XCTAssertTrue(result?.message.contains("未在安装包中声明") == true)
+            }
+        }
+    }
+    func testExternalAppSchemeURLWorksAfterGameURLOverride() async {
+        let sut = externalAppCoordinator(initialGameURL: URL(string: "https://fixture.test/pack-game"),
+                                         canOpen: { _ in true })
+        await sut.start()
+        let result = await call(sut, "isAppInstalled", ["packageName": "un74mengBOX://"])
+        XCTAssertEqual(result?.code, 0)
+        XCTAssertEqual(JSON.boolean(result?.data), true)
+    }
     func testIOS14BridgeCallbackSerializesUntrustedTextAsData() throws {
         let hostile = "\");globalThis.injected=true;//\u{2028}中文\u{2029}"
         let script = try XCTUnwrap(BridgeCallbackScript.make(documentID: "document", id: "42",
@@ -93,11 +219,27 @@ struct CapturingTransport: HTTPTransport {
             "aliyunOnekeyConfig": ["open": auth ? 1 : 0, "config": config], "updateInfo": ["open": 0]]])
     }
     func make(privacy: Bool = true, state: StoredState? = nil, auth: Bool = false,
-              gateway: AuthGateway? = nil) -> (AppCoordinator, MemoryRepository, MemoryVault, StubBackend) {
+              gateway: AuthGateway? = nil, imageSaver: ImageSaver? = nil) -> (AppCoordinator, MemoryRepository, MemoryVault, StubBackend) {
         let repository = MemoryRepository(state), vault = MemoryVault(), backend = StubBackend(fixture(privacy: privacy, auth: auth))
         let sut = AppCoordinator(identity: identity, policy: policy, backend: backend, repository: repository, vault: vault,
-                                 gateway: gateway ?? UnavailableAuthGateway())
+                                 gateway: gateway ?? UnavailableAuthGateway(), imageSaver: imageSaver ?? PhotoLibraryImageSaver())
         return (sut, repository, vault, backend)
+    }
+    func testSaveImgBase64UsesDirectStringAndReturnsOne() async {
+        let saver = StubImageSaver()
+        let (sut, _, _, _) = make(imageSaver: saver)
+        let result = await call(sut, "saveImgBase64", "data:image/png;base64,AAAA")
+        XCTAssertEqual(result?.code, 0); XCTAssertEqual(result?.data as? Int, 1)
+        XCTAssertEqual(saver.inputs, ["data:image/png;base64,AAAA"])
+    }
+    func testSaveImgBase64MapsParameterAndSaveErrors() async {
+        let saver = StubImageSaver()
+        let (sut, _, _, _) = make(imageSaver: saver)
+        let invalid = await call(sut, "saveImgBase64", ["base64": "not-a-string"])
+        XCTAssertEqual(invalid?.code, 1001); XCTAssertEqual(invalid?.data as? Int, 0)
+        saver.result = .failure(.failed("相册权限被拒绝"))
+        let failed = await call(sut, "saveImgBase64", "AAAA")
+        XCTAssertEqual(failed?.code, 9999); XCTAssertEqual(failed?.data as? Int, 0)
     }
     func context(_ sut: AppCoordinator, _ name: String) -> BridgeContext { BridgeContext(instance: name, epoch: sut.epoch, isCurrent: { true }) }
     func call(_ sut: AppCoordinator, _ method: String, _ args: Any = [String: Any](), page: String = "web_game") async -> BridgeResult? {

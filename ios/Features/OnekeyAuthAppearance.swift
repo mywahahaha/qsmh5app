@@ -10,6 +10,7 @@ struct OnekeyAuthStyle {
     let heightPercent: CGFloat
     let loginText: String
     let otherLoginText: String
+    let primaryColor: UIColor
     let protocols: [OnekeyProtocol]
 
     init(raw: [String: Any]) throws {
@@ -30,6 +31,15 @@ struct OnekeyAuthStyle {
         heightPercent = try percent("dialog_height_percent", 75)
         loginText = try text("login_text", "手机号一键登录")
         otherLoginText = try text("other_login_text", "使用其他方式登录")
+        let color = try JSON.text(ui["primary_color"] ?? "#CC0000", "一键登录按钮颜色")
+        guard color.count == 7, color.first == "#",
+              color.dropFirst().allSatisfy({ $0.isASCII && $0.isHexDigit }),
+              let rgb = UInt32(color.dropFirst(), radix: 16) else {
+            throw QSMError.invalid("一键登录按钮颜色必须为 #RRGGBB")
+        }
+        primaryColor = UIColor(red: CGFloat((rgb >> 16) & 0xFF) / 255,
+                               green: CGFloat((rgb >> 8) & 0xFF) / 255,
+                               blue: CGFloat(rgb & 0xFF) / 255, alpha: 1)
         guard let items = raw["app_protocols"] as? [[String: Any]], (1...2).contains(items.count) else {
             throw QSMError.invalid("一键登录需要一至两项业务协议")
         }
@@ -163,6 +173,9 @@ struct OnekeyAuthStyle {
 }
 
 @MainActor struct OnekeyAuthLayout {
+    // SDK 2.14.19 的协议 UITextView 紧随 44pt 复选框区域，文字另有默认 5pt 行内留白。
+    static let privacyTextInset: CGFloat = 49
+    private static let privacyTrailingInset: CGFloat = 5
     let number: CGRect
     let slogan: CGRect
     let login: CGRect
@@ -173,13 +186,14 @@ struct OnekeyAuthStyle {
 
     static func make(size: CGSize, style: OnekeyAuthStyle, fixedNumberSize: CGFloat? = nil) throws -> Self {
         let margin = max(16, size.width * 0.09), width = size.width - 2*margin
-        guard width > 100, size.height.isFinite, size.width.isFinite else { throw QSMError.invalid("授权窗口过小") }
+        let loginWidth = size.width * 2 / 3, loginX = (size.width - loginWidth) / 2
+        guard width > 100, loginX >= privacyTextInset, size.height.isFinite, size.width.isFinite else { throw QSMError.invalid("授权窗口过小") }
         let paragraph = NSMutableParagraphStyle(); paragraph.lineSpacing = 2
         // 按三家运营商条款最长换行预留；最终仍使用 SDK 实际协议框检查，绝不替换真实条款。
         let carrierNames = ["《中国移动认证服务条款》", "《天翼账号服务与隐私协议》", "《联通统一认证服务条款》"]
         let privacyHeight = max(44, carrierNames.map { carrier -> CGFloat in
             let text = "我已阅读并同意" + carrier + "和" + style.protocols.map(\.name).joined(separator: "、")
-            let rect = (text as NSString).boundingRect(with: CGSize(width: max(1, width-48), height: .greatestFiniteMagnitude),
+            let rect = (text as NSString).boundingRect(with: CGSize(width: loginWidth-privacyTrailingInset, height: .greatestFiniteMagnitude),
                 options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: [.font: UIFont.systemFont(ofSize: 12), .paragraphStyle: paragraph], context: nil)
             return ceil(rect.height) + 4
         }.max() ?? 44)
@@ -195,11 +209,12 @@ struct OnekeyAuthStyle {
             let extra = min(16, (privacyY-required)/3)
             let n = CGRect(x: margin, y: OnekeyBrand.headerHeight+gaps[0]+extra, width: width, height: numberH)
             let s = CGRect(x: margin, y: n.maxY+gaps[1], width: width, height: sloganH)
-            let l = CGRect(x: margin, y: s.maxY+gaps[2]+extra, width: width, height: 44)
+            let l = CGRect(x: loginX, y: s.maxY+gaps[2]+extra, width: loginWidth, height: 44)
             let c = CGRect(x: margin, y: l.maxY+gaps[3], width: width, height: 44)
-            guard (style.loginText as NSString).size(withAttributes: [.font:UIFont.systemFont(ofSize:16)]).width <= width-12,
-                  (style.otherLoginText as NSString).size(withAttributes: [.font:UIFont.systemFont(ofSize:13)]).width <= width-8 else { continue }
-            return Self(number:n,slogan:s,login:l,change:c,privacy:CGRect(x:margin,y:privacyY,width:width,height:privacyHeight),numberFont:font,compact:compact)
+            guard (style.loginText as NSString).size(withAttributes: [.font:UIFont.systemFont(ofSize:16)]).width <= loginWidth-12,
+                  (style.otherLoginText as NSString).size(withAttributes: [.font:UIFont.systemFont(ofSize:14)]).width <= width-8 else { continue }
+            let privacy = CGRect(x:loginX-privacyTextInset,y:privacyY,width:loginWidth+privacyTextInset,height:privacyHeight)
+            return Self(number:n,slogan:s,login:l,change:c,privacy:privacy,numberFont:font,compact:compact)
         }
         throw QSMError.invalid("授权窗口无法完整显示操作和协议，请使用 H5 登录")
     }

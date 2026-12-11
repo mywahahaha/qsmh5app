@@ -14,6 +14,7 @@
 		1F43BE4E2959225A701E802F /* CoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3242ABC9967DE28A9F8D13E4 /* CoreTests.swift */; };
 		233BDA10469241194989E092 /* RootViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 07B1962409A5996358A4A213 /* RootViewController.swift */; };
 		265D51F58DC24912B22F20FB /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = BAB7C27597854E1169638110 /* Models.swift */; };
+		F5A6B7C8D9E0011223344556 /* PhotoLibraryImageSaver.swift in Sources */ = {isa = PBXBuildFile; fileRef = F5A6B7C8D9E0011223344555 /* PhotoLibraryImageSaver.swift */; };
 		2A163C5C611FBBA9652C0480 /* RuntimeConfiguration.swift in Sources */ = {isa = PBXBuildFile; fileRef = CB719201AFD5E0A75DB6425A /* RuntimeConfiguration.swift */; };
 		2A6CED4903D6581268EDDECA /* FloatingBallView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1AA755346117CE78F7EE0718 /* FloatingBallView.swift */; };
 		2BCEEA744E64002A7769E7A6 /* startup-splashes.json in Resources */ = {isa = PBXBuildFile; fileRef = F6310D57AED627A7D92BCF5B /* startup-splashes.json */; };
@@ -115,6 +116,7 @@
 		F393ED39556A448609663580 /* OnekeyAuthAppearance.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = OnekeyAuthAppearance.swift; sourceTree = "<group>"; };
 		F6310D57AED627A7D92BCF5B /* startup-splashes.json */ = {isa = PBXFileReference; includeInIndex = 1; path = "startup-splashes.json"; sourceTree = "<group>"; };
 		F96DDC039B4C9CDE1CDE60DF /* WebPageController.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = WebPageController.swift; sourceTree = "<group>"; };
+		F5A6B7C8D9E0011223344555 /* PhotoLibraryImageSaver.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PhotoLibraryImageSaver.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -154,6 +156,7 @@
 				60D2A755252C18CA3A9C4368 /* FloatingBall.swift */,
 				301B78D7BCEBB18F954AF17F /* FloatingBallHeartbeat.swift */,
 				BAB7C27597854E1169638110 /* Models.swift */,
+				F5A6B7C8D9E0011223344555 /* PhotoLibraryImageSaver.swift */,
 				77428EB574C72C0B7870CC23 /* Persistence.swift */,
 				6856794864B7EFBAF71F7C65 /* StartupAssets.swift */,
 				C90C6D0B11FFDBAFA8D9AC32 /* StartupConnectivity.swift */,
@@ -441,6 +444,7 @@
 				6E82034A3ED8FC59AC2E3877 /* FloatingBall.swift in Sources */,
 				3D1B9A60BC80B16628EF9615 /* FloatingBallHeartbeat.swift in Sources */,
 				265D51F58DC24912B22F20FB /* Models.swift in Sources */,
+				F5A6B7C8D9E0011223344556 /* PhotoLibraryImageSaver.swift in Sources */,
 				1E4689661B711DD452720857 /* Persistence.swift in Sources */,
 				ACA3E2CD2C9DDE5382CB20B8 /* StartupAssets.swift in Sources */,
 				A551379D8990B59DAB674EDC /* StartupConnectivity.swift in Sources */,

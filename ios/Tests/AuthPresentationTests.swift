@@ -12,8 +12,8 @@ import ATAuthSDK
         XCTAssertEqual(AuthPresentationPolicy.orientations(),.allButUpsideDown)
     }
     #if QSM_ALIYUN
-    func model(orientations: UIInterfaceOrientationMask = .landscape) throws -> TXCustomModel {
-        try AliyunAuthGateway.makeModel(style: OnekeyAuthStyle(raw: OnekeyAppearanceTests().raw()), orientations: orientations, carrierName:"中国电信",
+    func model(orientations: UIInterfaceOrientationMask = .landscape, ui: [String:Any] = [:]) throws -> TXCustomModel {
+        try AliyunAuthGateway.makeModel(style: OnekeyAuthStyle(raw: OnekeyAppearanceTests().raw(ui:ui)), orientations: orientations, carrierName:"中国电信",
             viewport: { CGRect(x:0,y:0,width:926,height:428) },
             onClose:{},onInvalidLayout:{ XCTFail("正常布局不应回退") })
     }
@@ -32,6 +32,8 @@ import ATAuthSDK
         XCTAssertEqual(m.alertBlurViewAlpha,0.45,accuracy:0.001); XCTAssertEqual(m.alertContentViewColor,OnekeyBrand.panel)
         XCTAssertEqual(m.alertCornerRadiusArray,[14,14,14,14]); XCTAssertEqual(m.navTitle.string,"")
         XCTAssertEqual(m.loginBtnText.string,"手机号一键登录"); XCTAssertEqual(m.loginBtnBgImgs.count,3)
+        let changeFont = try XCTUnwrap(m.changeBtnTitle.attribute(.font,at:0,effectiveRange:nil) as? UIFont)
+        XCTAssertEqual(changeFont.pointSize,14)
         XCTAssertEqual(m.sloganText.string,"中国电信提供认证服务")
         XCTAssertEqual(m.privacyFont.pointSize,12); XCTAssertEqual(m.privacyNavColor,OnekeyBrand.red)
         XCTAssertTrue(m.expandAuthPageCheckedScope); XCTAssertFalse(m.checkBoxIsChecked); XCTAssertFalse(m.privacyVCIsCustomized)
@@ -44,6 +46,8 @@ import ATAuthSDK
         let login = try XCTUnwrap(m.loginBtnFrameBlock)(.zero,size,.zero)
         let change = try XCTUnwrap(m.changeBtnFrameBlock)(.zero,size,.zero)
         let privacy = try XCTUnwrap(m.privacyFrameBlock)(.zero,size,.zero)
+        XCTAssertEqual(login.width,size.width*2/3,accuracy:0.001)
+        XCTAssertEqual(privacy.minX+m.checkBoxWH+UITextView().textContainer.lineFragmentPadding,login.minX,accuracy:0.001)
         XCTAssertGreaterThanOrEqual(login.height,44); XCTAssertGreaterThanOrEqual(change.height,44)
         XCTAssertLessThanOrEqual(change.maxY,privacy.minY); XCTAssertLessThanOrEqual(privacy.maxY,size.height)
         let container = UIView(frame:CGRect(origin:.zero,size:size))
@@ -64,17 +68,22 @@ import ATAuthSDK
         XCTAssertEqual(panel.midY,viewport.height/2,accuracy:0.001)
         XCTAssertEqual(frame(.zero,.zero,.zero),panel)
     }
-    func testSDKLoginBackgroundStaysOrangeForEveryState() throws {
-        let model = try model()
-        for checked in [false,true] {
-            model.checkBoxIsChecked = checked
-            for background in model.loginBtnBgImgs {
-                var rgba = [UInt8](repeating:0,count:4)
-                let context = try XCTUnwrap(CGContext(data:&rgba,width:1,height:1,bitsPerComponent:8,bytesPerRow:4,
-                    space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue))
-                let cgImage = try XCTUnwrap(background.cgImage)
-                context.draw(cgImage,in:CGRect(x:-5,y:-5,width:12,height:12))
-                XCTAssertEqual(rgba,[255,102,0,255],"协议勾选及按钮状态不应改变背景色")
+    func testSDKLoginBackgroundUsesPrimaryColorForEveryState() throws {
+        for (ui,expected): ([String:Any],[UInt8]) in [
+            ([:],[204,0,0,255]),
+            (["primary_color":"#1A80EF"],[26,128,239,255]),
+            (["primary_color":"#000000"],[0,0,0,255])] {
+            let model = try model(ui:ui)
+            for checked in [false,true] {
+                model.checkBoxIsChecked = checked
+                for background in model.loginBtnBgImgs {
+                    var rgba = [UInt8](repeating:0,count:4)
+                    let context = try XCTUnwrap(CGContext(data:&rgba,width:1,height:1,bitsPerComponent:8,bytesPerRow:4,
+                        space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue))
+                    let cgImage = try XCTUnwrap(background.cgImage)
+                    context.draw(cgImage,in:CGRect(x:-5,y:-5,width:12,height:12))
+                    XCTAssertEqual(rgba,expected,"所有按钮状态均应使用 ui.primary_color")
+                }
             }
         }
     }

@@ -3,11 +3,13 @@ package com.qishimeng.game.auth
 import android.app.Activity
 import android.content.pm.ActivityInfo
 import android.graphics.Color
+import android.graphics.Outline
 import android.graphics.Rect
 import android.graphics.Typeface
 import android.view.Gravity
 import android.view.TouchDelegate
 import android.view.View
+import android.view.ViewOutlineProvider
 import android.view.ViewTreeObserver
 import android.widget.CheckBox
 import android.widget.FrameLayout
@@ -41,7 +43,7 @@ object OnekeyAuthUi {
         val contentHeight = (height - 38).coerceAtLeast(1)
         val compact = height < 220
         val scale = ((height - SDK_BODY_TOP_DP) / 130f).coerceIn(0.4f, 1f)
-        val numberY = if (compact) SDK_BODY_TOP_DP else 38 + (contentHeight * 0.08f).toInt()
+        val numberY = if (compact) SDK_BODY_TOP_DP else 38 + (contentHeight * 0.15f).toInt()
         val numberSize = if (compact) (20 * scale).toInt().coerceAtLeast(10) else (height * 0.10f).toInt().coerceIn(20, 30)
         val sloganSize = 12
         val switchSize = 14
@@ -49,7 +51,7 @@ object OnekeyAuthUi {
         // SDK TextView 含系统字体上下留白，基线间距不能只按字号计算。
         val sloganY = numberY + ceil(numberSize * 1.4f).toInt() + if (compact) 0 else 4
         val buttonY = if (compact) sloganY + ceil(sloganSize * 1.5f).toInt() + 3
-            else maxOf(sloganY + 20, 38 + (contentHeight * 0.39f).toInt())
+            else maxOf(sloganY + 20, 38 + (contentHeight * 0.45f).toInt())
         val buttonHeight = if (compact) (26 * scale).toInt().coerceAtLeast(16) else (height * 0.13f).toInt().coerceIn(30, 44)
         // SDK 初始位置；完成布局后在登录按钮与协议区域之间居中。
         val switchY = buttonY + buttonHeight + if (compact) 8 else 17
@@ -145,6 +147,13 @@ object OnekeyAuthUi {
                 override fun onViewCreated(view: View) {
                     headerView = WeakReference(view)
                     privacyPrompt = null
+                    view.findViewById<View>(R.id.onekey_header).outlineProvider = object : ViewOutlineProvider() {
+                        override fun getOutline(view: View, outline: Outline) {
+                            val radius = 14 * view.resources.displayMetrics.density
+                            // 下圆角延伸到图片区域外，兼容旧版 Android 仅支持圆角矩形轮廓裁切。
+                            outline.setRoundRect(0, 0, view.width, view.height + ceil(radius).toInt(), radius)
+                        }
+                    }
                     view.findViewById<View>(R.id.onekey_close).setOnClickListener { onClose() }
                     val observer = view.viewTreeObserver
                     observer.addOnGlobalLayoutListener(object : ViewTreeObserver.OnGlobalLayoutListener {
